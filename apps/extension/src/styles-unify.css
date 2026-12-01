@@ -175,7 +175,11 @@
   box-shadow: none;
 }
 
-/* 对话框按钮原为 linear-gradient 渐变底，主干按钮是纯色 —— 统一成纯色 */
+/* 对话框按钮原为 linear-gradient 渐变底，主干按钮是纯色 —— 统一成纯色。
+   ⚠ 2026-12-01 修复：本规则特异性 (0,2,0) 与 theme-modern.css 的
+   `.confirm-btn-danger`(0,2,0) 相同，而本文件最后加载 → 危险按钮的红色底被
+   冲成 var(--panel)，但 color 仍是 --on-ink（白字）→ 白字压浅底，按钮像"隐形"。
+   故 danger 分支必须在本层同样声明，且排在通用 .confirm-btn 之后。 */
 .theme-modern .confirm-btn {
   background: var(--panel);
   box-shadow: none;
@@ -184,6 +188,30 @@
 .theme-modern .confirm-btn:hover:not(:disabled) {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+/* 危险按钮（批量删除等确认框）：安静描边红 —— 红字 + 淡红边 + 白底。
+   这与 styles-dialogs-transfer.css 记录的 2026-10-01 决策一致（"原实底过于抢眼，
+   与全局安静按钮语言冲突"），也与批量条那排"无重色块"的调性统一。
+   特异性 (0,3,0) 压过上面的 .confirm-btn:hover (0,3,0)（同特异但本规则更晚）。 */
+.theme-modern .confirm-btn.confirm-btn-danger {
+  border-color: color-mix(in srgb, var(--red) 32%, transparent);
+  background: var(--panel);
+  color: var(--red);
+}
+.theme-modern .confirm-btn.confirm-btn-danger:hover:not(:disabled),
+.theme-modern .confirm-btn.confirm-btn-danger:active:not(:disabled) {
+  border-color: color-mix(in srgb, var(--red) 48%, transparent);
+  background: var(--red-soft);
+  color: var(--red);
+}
+.theme-modern .confirm-btn.confirm-btn-danger:disabled,
+.theme-modern .confirm-btn.confirm-btn-danger.confirm-btn-disabled {
+  /* 组件用 class 而非 disabled 属性表达禁用；保持淡红可辨识，不要洗成灰 */
+  border-color: color-mix(in srgb, var(--red) 20%, transparent);
+  background: var(--panel);
+  color: color-mix(in srgb, var(--red) 55%, var(--panel));
+  opacity: 1;
 }
 
 .theme-modern .confirm-btn-primary,
