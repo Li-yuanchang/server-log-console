@@ -110,20 +110,28 @@ function rebuildSelectionFromBuffer(terminal: Terminal): string {
     return "";
   }
 
+  /* ⚠️ 坐标基准（2026-12-02 修复复制内容错位）：
+     xterm 6.0.0 的 `getSelectionPosition()` 返回的是 **0 基**坐标
+     （`typings/xterm.d.ts` 里「1-based」的注释已过时）：
+       - x = 0 基列号（start 含、end 不含）
+       - y = 0 基的 buffer 绝对行号（源码 `_getMouseBufferCoords` 已 `t[1] += buffer.ydisp`）
+     此前按 1-based 注释对 x/y 都做了 `-1`，导致复制总是读到「上一行、左一列」的内容 ——
+     线上现象即：选中 `ps -ef|grep yyzc`，粘贴出来却是上一行里的 `19:12:16 2026 fr`。 */
   const buffer = terminal.buffer.active;
-  const startY = Math.max(0, Math.min(selection.start.y, selection.end.y) - 1);
-  const endY = Math.min(buffer.length - 1, Math.max(selection.start.y, selection.end.y) - 1);
-  if (endY < startY) {
-    return "";
-  }
-
   const isForward =
     selection.start.y < selection.end.y ||
     (selection.start.y === selection.end.y && selection.start.x <= selection.end.x);
   const rawStart = isForward ? selection.start : selection.end;
   const rawEnd = isForward ? selection.end : selection.start;
-  const startX = Math.max(0, rawStart.x - 1);
-  const endX = Math.max(0, rawEnd.x - 1);
+
+  const startY = Math.max(0, Math.min(buffer.length - 1, rawStart.y));
+  const endY = Math.max(0, Math.min(buffer.length - 1, rawEnd.y));
+  if (endY < startY) {
+    return "";
+  }
+
+  const startX = Math.max(0, rawStart.x);
+  const endX = Math.max(0, rawEnd.x);
   const selectedLines: string[] = [];
 
   for (let row = startY; row <= endY; row += 1) {
@@ -894,9 +902,15 @@ export function useTerminalSession(options: UseTerminalSessionOptions) {
     if (!terminal) {
       return "";
     }
+    /* 以 xterm 原生 `getSelection()` 为准（它就是选区权威文本，按行 trimRight、换行规则与终端一致）。
+       仅当原生返回空（极少数渲染器状态未刷新）时，才回退用 buffer 重建兜底 ——
+       此前是「谁长用谁」，一旦重建坐标错位（见 rebuildSelectionFromBuffer 注释）反而会
+       用错位的长串盖掉正确文本，是本次复制内容错乱的直接放大器。 */
     const selectedText = terminal.getSelection();
-    const rebuiltText = rebuildSelectionFromBuffer(terminal);
-    return rebuiltText.length > selectedText.length ? rebuiltText : selectedText;
+    if (selectedText) {
+      return selectedText;
+    }
+    return rebuildSelectionFromBuffer(terminal);
   }
 
   function clearSelection() {
