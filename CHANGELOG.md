@@ -6,6 +6,18 @@
 - **`docs/版本修复归档-2026-04-14.md`** — 记录问题背景、根因、修改点、经验教训和防复发清单。
 - **维护约定** — 详细代码链、安装版资源命中、排查过程与复盘结论统一写入归档，不在 `CHANGELOG.md` 重复展开。
 
+## [0.3.343] — 2026-12-02
+
+终端选区复制错位修复版本。
+
+### 修复
+
+- **终端里复制选中的内容，粘贴出来却是上一行的内容（或夹带一堆空格）** — 用户反馈：选中 `ps -ef|grep yyzc` 复制，粘贴得到的却是上一行 `Last login: ... 19:12:16 2026 fr`。根因在 `useTerminalSession.ts` 的 `rebuildSelectionFromBuffer()`：它按 `@xterm/xterm` 类型定义里「`IBufferCellPosition` 为 1-based」的注释，对 `getSelectionPosition()` 返回的 x/y 各做了 `-1`；但 **xterm 6.0.0 实际返回的是 0 基坐标**（列 0 基、行是已叠加 `buffer.ydisp` 的 buffer 绝对行号，见 `lib/xterm.js` 的 `_getMouseBufferCoords`），该类型注释已过时。于是重建读取整体上移一行、左移一列，复制到相邻内容。现按 0 基坐标读取。同时收敛取值策略：`getSelection()` 改以 xterm 原生 `getSelection()` 为准，仅在其为空时才用 buffer 重建兜底 —— 此前「谁长用谁」会让错位（但更长）的重建串盖掉正确文本，是本次现象的直接放大器。
+
+### 验证
+
+- `node scripts/verify-terminal-selection.mjs` — 用仿 xterm 的 0 基 buffer 复刻修复后逻辑：完全复现用户截图场景（选第 1 行命令不再取回上一行 `19:12:16 2026 fr`），并覆盖跨行、反向前选、行首选择共 6 项断言；其中一项对照性断言证明旧的 `-1` 逻辑确实会读上一行，坐实坐标系为 0 基。
+
 ## [0.3.342] — 2026-12-01
 
 确认框危险按钮样式修复版本。
