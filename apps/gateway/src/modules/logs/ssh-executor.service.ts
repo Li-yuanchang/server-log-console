@@ -1,4 +1,11 @@
-import { Client, type ClientChannel, type SFTPWrapper } from "ssh2";
+import { Client, type ClientChannel, type ConnectConfig, type SFTPWrapper } from "ssh2";
+import * as SshAlgorithms from "ssh2/lib/protocol/constants.js";
+import type {
+  CipherAlgorithm as TypesCipher,
+  KexAlgorithm as TypesKex,
+  MacAlgorithm as TypesMac,
+  ServerHostKeyAlgorithm as TypesHostKey
+} from "ssh2";
 import type { JumpServerAssetOption } from "@server-log-console/shared";
 import { CredentialResolverService } from "../servers/credential-resolver.service.js";
 import { LocalConfigService } from "../servers/local-config.service.js";
@@ -48,6 +55,96 @@ function humanizeSshError(error: unknown, context: { username?: string; host?: s
   return humanizeSshErrorText(raw, context);
 }
 
+/**
+ * 老旧 sshd 算法兼容（XenServer 6.5 / CentOS 5 / RHEL 5 等）。
+ *
+ * 背景：ssh2 1.x 的默认算法列表只含 SHA-2 起步的现代算法
+ * （curve25519-sha256、ecdh-*、group14-sha256…）。XenServer 6.5 底层是
+ * OpenSSH_4.3，KEXINIT 只提供 group1 / group14 / group-exchange 的 **sha1** 变体
+ * 与 ssh-rsa 主机密钥，与默认列表零交集，连接直接以
+ * `Handshake failed: no matching key exchange algorithm` 失败。
+ * FinalShell 能连，是因为它自带老算法兜底；这里补上同样的兜底。
+ *
+ * 策略：先按 ssh2 默认列表连（现代算法优先，不让兼容档拉低所有机器的安全等级）；
+ * 只有当首轮失败于算法协商时，才追加「仅老服务器需要」的算法重试一次。
+ * 追加的是 ssh2 运行时 SUPPORTED_* 里、但不在 DEFAULT_* 里的算法，
+ * 全部在进程内取交集后使用——写死会命中「本机 OpenSSL 不支持该 cipher」
+ * 之类的二次失败（实测 blowfish-cbc / cast128-cbc 在 macOS 上不可用）。
+ */
+function pickLegacyAlgorithms<T>(supported: readonly T[], defaults: readonly T[], order: readonly T[]): T[] {
+  const supportedSet = new Set(supported);
+  const defaultSet = new Set(defaults);
+  return order.filter((item) => supportedSet.has(item) && !defaultSet.has(item));
+}
+
+const LEGACY_ALGORITHMS: NonNullable<ConnectConfig["algorithms"]> = {
+  kex: pickLegacyAlgorithms(
+    SshAlgorithms.SUPPORTED_KEX,
+    SshAlgorithms.DEFAULT_KEX,
+    [
+      "diffie-hellman-group-exchange-sha256",
+      "diffie-hellman-group-exchange-sha1",
+      "diffie-hellman-group14-sha1",
+      "diffie-hellman-group1-sha1"
+    ]
+  ),
+  serverHostKey: pickLegacyAlgorithms(
+    SshAlgorithms.SUPPORTED_SERVER_HOST_KEY,
+    SshAlgorithms.DEFAULT_SERVER_HOST_KEY,
+    ["ssh-rsa", "ssh-dss"]
+  ),
+  cipher: pickLegacyAlgorithms(
+    SshAlgorithms.SUPPORTED_CIPHER,
+    SshAlgorithms.DEFAULT_CIPHER,
+    [
+      "aes128-ctr",
+      "aes192-ctr",
+      "aes256-ctr",
+      "aes128-cbc",
+      "aes192-cbc",
+      "aes256-cbc",
+      "3des-cbc",
+      "blowfish-cbc",
+      "cast128-cbc"
+    ]
+  ),
+  hmac: pickLegacyAlgorithms(
+    SshAlgorithms.SUPPORTED_MAC,
+    SshAlgorithms.DEFAULT_MAC,
+    ["hmac-sha1", "hmac-sha1-96", "hmac-md5", "hmac-md5-96", "hmac-ripemd160"]
+  )
+};
+
+/** 首轮失败是否属于「算法协商无交集」——只有这类失败才值得用老算法重试 */
+function isAlgorithmNegotiationError(error: unknown): boolean {
+  const raw = error instanceof Error ? error.message : String(error);
+  return /no matching (key exchange|cipher|mac|host key|compression)|handshake failed|before handshake|kex|algorithm/i.test(raw);
+}
+
+/**
+ * @types/ssh2 把 algorithms 各字段声明为 `AlgorithmList<T> | T[]`，
+ * 其中 AlgorithmList 是 `{ append, prepend, remove }` 形式（不可迭代）。
+ * 我们只产出数组形态，非数组一律视为「未指定」。
+ */
+function toAlgorithmArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
+/** ssh2 的 cfg.algorithms 是「追加到默认列表之后」，不是替换：现代算法仍优先 */
+function withLegacyAlgorithms(config: ConnectConfig): ConnectConfig {
+  const base = (config.algorithms ?? {}) as Record<string, unknown>;
+  return {
+    ...config,
+    algorithms: {
+      ...base,
+      kex: [...toAlgorithmArray<TypesKex>(base.kex), ...toAlgorithmArray<TypesKex>(LEGACY_ALGORITHMS.kex)],
+      serverHostKey: [...toAlgorithmArray<TypesHostKey>(base.serverHostKey), ...toAlgorithmArray<TypesHostKey>(LEGACY_ALGORITHMS.serverHostKey)],
+      cipher: [...toAlgorithmArray<TypesCipher>(base.cipher), ...toAlgorithmArray<TypesCipher>(LEGACY_ALGORITHMS.cipher)],
+      hmac: [...toAlgorithmArray<TypesMac>(base.hmac), ...toAlgorithmArray<TypesMac>(LEGACY_ALGORITHMS.hmac)]
+    }
+  };
+}
+
 /** sshd 的 MaxSessions（默认 10）耗尽或连接半死时，新通道会被远端拒绝。
     识别这类错误以便上层踢掉整条连接重建，而不是在僵死连接上无限重试。 */
 function isChannelOpenFailureError(error: unknown): boolean {
@@ -75,6 +172,9 @@ function humanizeSshErrorText(raw: string, context: { username?: string; host?: 
   }
   if (/ECONNRESET|socket hang up|connection lost/i.test(raw)) {
     return `连接被重置 (${target})：远程主机关闭了连接`;
+  }
+  if (/no matching (key exchange|cipher|mac|host key|compression)/i.test(raw)) {
+    return `SSH 算法协商失败 (${target})：对方 sshd 过旧或已禁用老算法，与服务端无共同算法`;
   }
   if (/handshake failed|key exchange|before handshake/i.test(raw)) {
     return `SSH 握手失败 (${target})：目标端口可能不是 SSH 服务`;
@@ -274,9 +374,11 @@ export class SshExecutorService {
 
   private sftpCache = new Map<string, { client: Client; sftp: SFTPWrapper; idleTimer: ReturnType<typeof setTimeout>; maxTimer: ReturnType<typeof setTimeout> }>();
   private execCache = new Map<string, { connection: ManagedSshConnection; idleTimer: ReturnType<typeof setTimeout>; maxTimer: ReturnType<typeof setTimeout>; busy: number; evictPending?: boolean }>();
-  /* 在途 SFTP 下载流计数（serverId → 条数）：evict 定时器到点时若有在途流则顺延，
-     否则 IDLE_TTL=120s/MAX_LIFETIME=600s 会强拆超过 2 分钟/10 分钟的长传输 */
-  private sftpStreams = new Map<string, number>();
+  /* 在途 SFTP 传输计数（serverId → 条数）：下载流与上传句柄都算在内。
+     evict 定时器到点时若有在途传输则顺延，否则 IDLE_TTL=120s/MAX_LIFETIME=600s
+     会强拆超过 2 分钟/10 分钟的长传输。此前只统计了下载流，上行长传没被保护 ——
+     单个大文件传过 10 分钟必被 MAX_LIFETIME 腰斩，重传还得从零开始。 */
+  private sftpActive = new Map<string, number>();
 
   constructor(
     private readonly serverRegistry: ServerRegistryService,
@@ -300,7 +402,7 @@ export class SshExecutorService {
     const server = this.serverRegistry.getServer(serverId);
     const credentials = this.credentialResolver.resolve(server);
 
-    const { client, sftp } = await new Promise<{ client: Client; sftp: SFTPWrapper }>((resolve, reject) => {
+    const { client, sftp } = await this.connectWithLegacyFallback<{ client: Client; sftp: SFTPWrapper }>((extra) => new Promise<{ client: Client; sftp: SFTPWrapper }>((resolve, reject) => {
       const c = this.createSshClient(credentials.password);
       let settled = false;
 
@@ -338,9 +440,10 @@ export class SshExecutorService {
           tryKeyboard: true,
           readyTimeout: Math.min(timeoutMs, 20000),
           keepaliveInterval: 10000,
-          keepaliveCountMax: 60
+          keepaliveCountMax: 60,
+          ...extra
         });
-    }).catch((error) => {
+    })).catch((error) => {
       throw new Error(humanizeSshError(error, credentials));
     });
 
@@ -355,15 +458,15 @@ export class SshExecutorService {
   }
 
   private evictSftp(serverId: string): void {
-    /* 在途下载流保护：定时器到点但仍有流在读 → 顺延两个定时器，等流结束后再回收 */
-    if ((this.sftpStreams.get(serverId) || 0) > 0) {
+    /* 在途传输保护：定时器到点但仍有下载流/上传句柄在传 → 顺延两个定时器 */
+    if ((this.sftpActive.get(serverId) || 0) > 0) {
       const entry = this.sftpCache.get(serverId);
       if (entry) {
         clearTimeout(entry.idleTimer);
         clearTimeout(entry.maxTimer);
         entry.idleTimer = setTimeout(() => this.evictSftp(serverId), SshExecutorService.IDLE_TTL);
         entry.maxTimer = setTimeout(() => this.evictSftp(serverId), SshExecutorService.MAX_LIFETIME);
-        sshLog(`sftp 池跳过回收 server=${serverId}（在途下载流 ${this.sftpStreams.get(serverId)} 条）`);
+        sshLog(`sftp 池跳过回收 server=${serverId}（在途传输 ${this.sftpActive.get(serverId)} 条）`);
       }
       return;
     }
@@ -373,6 +476,9 @@ export class SshExecutorService {
       clearTimeout(entry.maxTimer);
       try { entry.client.end(); } catch {}
       this.sftpCache.delete(serverId);
+      /* 通道已废弃：在途计数一并归零，否则残留计数会让该 server 永远跳过回收。
+         在途传输自身的 release 幂等，事后再调用也只是空操作。 */
+      this.sftpActive.delete(serverId);
     }
   }
 
@@ -571,7 +677,7 @@ export class SshExecutorService {
     }
     const bastionCredentials = this.credentialResolver.resolve(bastion);
 
-    return new Promise<string>((resolve, reject) => {
+    return this.connectWithLegacyFallback<string>((extra) => new Promise<string>((resolve, reject) => {
       const client = this.createSshClient(bastionCredentials.password);
       let settled = false;
 
@@ -673,9 +779,10 @@ export class SshExecutorService {
           tryKeyboard: true,
           readyTimeout: Math.min(timeoutMs, 20000),
           keepaliveInterval: 10000,
-          keepaliveCountMax: 30
+          keepaliveCountMax: 30,
+          ...extra
         });
-    });
+    }));
   }
 
   async execWithManagedConnection(connection: ManagedSshConnection, command: string, timeoutMs = 45000): Promise<string> {
@@ -908,34 +1015,42 @@ export class SshExecutorService {
     return stream;
   }
 
-  /* 下载流计数：evict 定时器见到在途流会顺延；close 与 error 可能先后触发，settled 防双扣 */
-  private trackSftpStream(serverId: string, stream: import("ssh2").ReadStream): void {
-    this.sftpStreams.set(serverId, (this.sftpStreams.get(serverId) || 0) + 1);
+  /* 在途传输计数：evict 定时器见到在途传输会顺延。
+     返回的 release 幂等（下载流的 close 与 error 可能先后触发，防双扣）。 */
+  private beginSftpTransfer(serverId: string): () => void {
+    this.sftpActive.set(serverId, (this.sftpActive.get(serverId) || 0) + 1);
     let settled = false;
-    const done = () => {
+    return () => {
       if (settled) return;
       settled = true;
-      const remaining = (this.sftpStreams.get(serverId) || 1) - 1;
+      const remaining = (this.sftpActive.get(serverId) || 1) - 1;
       if (remaining > 0) {
-        this.sftpStreams.set(serverId, remaining);
+        this.sftpActive.set(serverId, remaining);
         return;
       }
-      this.sftpStreams.delete(serverId);
-      /* 流结束后重置空闲基准，回收计时从传输结束起算 */
+      this.sftpActive.delete(serverId);
+      /* 传输结束后重置空闲基准，回收计时从传输结束起算 */
       const entry = this.sftpCache.get(serverId);
       if (entry) {
         clearTimeout(entry.idleTimer);
         entry.idleTimer = setTimeout(() => this.evictSftp(serverId), SshExecutorService.IDLE_TTL);
       }
     };
-    stream.on("close", done);
-    stream.on("error", done);
+  }
+
+  private trackSftpStream(serverId: string, stream: import("ssh2").ReadStream): void {
+    const release = this.beginSftpTransfer(serverId);
+    stream.on("close", release);
+    stream.on("error", release);
   }
 
   async sftpOpenSession(serverId: string): Promise<SftpSession> {
     const sftp = await this.acquireSftp(serverId);
     const self = this;
     function createWriteHandle(handle: Buffer): SftpWriteHandle {
+      /* 写句柄存活期间算作在途传输：分片上传是「开句柄 → 多批写入 → 关闭」，
+         整个会话可能远超 MAX_LIFETIME，不保护会被回收定时器强拆。 */
+      const release = self.beginSftpTransfer(serverId);
       return {
         writeChunk(data: Buffer, offset: number): Promise<void> {
           return new Promise<void>((res, rej) => {
@@ -954,7 +1069,7 @@ export class SshExecutorService {
           });
         },
         close(): Promise<void> {
-          return new Promise<void>((res) => sftp.close(handle, () => res()));
+          return new Promise<void>((res) => sftp.close(handle, () => { release(); res(); }));
         }
       };
     }
@@ -1001,12 +1116,16 @@ export class SshExecutorService {
         });
       },
       fastPut(localPath: string, remotePath: string, onProgress?: (transferred: number, chunkBytes: number, totalBytes: number) => void) {
+        /* 上行长传纳入在途保护：否则传超过 MAX_LIFETIME(10min) 会被回收定时器
+           强拆通道，fastPut 直接失败，用户只能整文件重传。 */
+        const release = self.beginSftpTransfer(serverId);
         return new Promise<void>((resolve, reject) => {
           sftp.fastPut(localPath, remotePath, {
             concurrency: 8,
             chunkSize: 128 * 1024,
             step: (total, chunkBytes, totalBytes) => onProgress?.(total, chunkBytes, totalBytes),
           }, (error) => {
+            release();
             if (error) {
               self.evictSftp(serverId);
               reject(new Error(`SFTP fastPut 失败 (${remotePath})：${error.message}`));
@@ -1161,9 +1280,9 @@ export class SshExecutorService {
     command: string,
     timeoutMs = 20000
   ): Promise<string> {
-    const client = this.createSshClient(credentials.password);
-
-    const connection = await new Promise<Client>((resolve, reject) => {
+    const connection = await this.connectWithLegacyFallback<Client>((extra) => {
+      const client = this.createSshClient(credentials.password);
+      return new Promise<Client>((resolve, reject) => {
       let settled = false;
       const timeout = setTimeout(() => {
         if (settled) return;
@@ -1193,8 +1312,10 @@ export class SshExecutorService {
           password: credentials.password,
           privateKey: credentials.privateKey,
           readyTimeout: Math.min(timeoutMs, 20000),
-          tryKeyboard: true
+          tryKeyboard: true,
+          ...extra
         });
+      });
     }).catch((error: unknown) => {
       throw new Error(humanizeSshError(error, credentials));
     });
@@ -1243,7 +1364,7 @@ export class SshExecutorService {
       return connection;
     }
 
-    return new Promise<ManagedSshConnection>((resolve, reject) => {
+    return this.connectWithLegacyFallback<ManagedSshConnection>((extra) => new Promise<ManagedSshConnection>((resolve, reject) => {
       const shellOpts: Record<string, unknown> = { term: "xterm", cols: 160, rows: 48 };
       connection.client.shell(shellOpts, async (error, stream) => {
         if (error) {
@@ -1267,7 +1388,7 @@ export class SshExecutorService {
           }
         });
       });
-    });
+    }));
   }
 
   /** Run command on a pooled Client (no cleanup — pool manages lifecycle). */
@@ -1551,11 +1672,34 @@ export class SshExecutorService {
     return client;
   }
 
+  /**
+   * 建连的统一入口：首轮用默认（现代）算法；若因为算法协商无交集失败，
+   * 再追加老算法重试一次（XenServer 6.5 / OpenSSH 4.3 这类机器）。
+   *
+   * `attempt` 必须是幂等的「造 client + connect + 返回 promise」函数：
+   * 失败时会整个重建，不复用上一轮已半死的 socket。
+   */
+  private async connectWithLegacyFallback<T>(
+    attempt: (config?: ConnectConfig) => Promise<T>
+  ): Promise<T> {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!isAlgorithmNegotiationError(error)) {
+        throw error;
+      }
+      console.warn(
+        `[ssh] 首轮算法协商失败（${formatErrorMessage(error)}），追加老算法（group*-sha1 / ssh-rsa / CBC）重试`
+      );
+      return await attempt(withLegacyAlgorithms({}));
+    }
+  }
+
   private connectManaged(serverId: string, timeoutMs: number): Promise<ManagedSshConnection> {
     const server = this.serverRegistry.getServer(serverId);
     const credentials = this.credentialResolver.resolve(server);
 
-    return new Promise<ManagedSshConnection>((resolve, reject) => {
+    return this.connectWithLegacyFallback<ManagedSshConnection>((extra) => new Promise<ManagedSshConnection>((resolve, reject) => {
       const client = this.createSshClient(credentials.password);
       let settled = false;
 
@@ -1592,9 +1736,10 @@ export class SshExecutorService {
           readyTimeout: Math.min(timeoutMs, 20000),
           tryKeyboard: true,
           keepaliveInterval: 10000,
-          keepaliveCountMax: 30
+          keepaliveCountMax: 30,
+          ...extra
         });
-    });
+    }));
   }
 
   private async connectManagedViaBastion(serverId: string, bastionId: string, timeoutMs: number): Promise<ManagedSshConnection> {
@@ -1608,7 +1753,7 @@ export class SshExecutorService {
     const targetCredentials = this.credentialResolver.resolve(targetServer);
     const bastionCredentials = this.credentialResolver.resolve(bastionServer);
 
-    return new Promise<ManagedSshConnection>((resolve, reject) => {
+    return this.connectWithLegacyFallback<ManagedSshConnection>((extra) => new Promise<ManagedSshConnection>((resolve, reject) => {
       const outer = this.createSshClient(bastionCredentials.password);
       const inner = this.createSshClient(targetCredentials.password);
       let settled = false;
@@ -1663,7 +1808,8 @@ export class SshExecutorService {
                 readyTimeout: Math.min(timeoutMs, 20000),
                 tryKeyboard: true,
                 keepaliveInterval: 10000,
-                keepaliveCountMax: 60
+                keepaliveCountMax: 60,
+                ...extra
               });
           });
         })
@@ -1682,9 +1828,10 @@ export class SshExecutorService {
           tryKeyboard: true,
           readyTimeout: Math.min(timeoutMs, 20000),
           keepaliveInterval: 10000,
-          keepaliveCountMax: 30
+          keepaliveCountMax: 30,
+          ...extra
         });
-    });
+    }));
   }
 
   private async connectManagedViaJumpServerShell(serverId: string, bastionId: string, timeoutMs: number): Promise<ManagedSshConnection> {
@@ -1693,7 +1840,7 @@ export class SshExecutorService {
     const bastionCredentials = this.credentialResolver.resolve(bastionServer);
     const route = this.localConfigService.getServerRoute(serverId);
 
-    return new Promise<ManagedSshConnection>((resolve, reject) => {
+    return this.connectWithLegacyFallback<ManagedSshConnection>((extra) => new Promise<ManagedSshConnection>((resolve, reject) => {
       const client = this.createSshClient(bastionCredentials.password);
       let settled = false;
 
@@ -1756,16 +1903,17 @@ export class SshExecutorService {
           tryKeyboard: true,
           readyTimeout: Math.min(timeoutMs, 20000),
           keepaliveInterval: 10000,
-          keepaliveCountMax: 30
+          keepaliveCountMax: 30,
+          ...extra
         });
-    });
+    }));
   }
 
   private openJumpServerShellManaged(serverId: string, timeoutMs: number): Promise<ManagedSshConnection> {
     const server = this.serverRegistry.getServer(serverId);
     const credentials = this.credentialResolver.resolve(server);
 
-    return new Promise<ManagedSshConnection>((resolve, reject) => {
+    return this.connectWithLegacyFallback<ManagedSshConnection>((extra) => new Promise<ManagedSshConnection>((resolve, reject) => {
       const client = this.createSshClient(credentials.password);
       let settled = false;
 
@@ -1840,9 +1988,10 @@ export class SshExecutorService {
           tryKeyboard: true,
           readyTimeout: Math.min(timeoutMs, 20000),
           keepaliveInterval: 10000,
-          keepaliveCountMax: 30
+          keepaliveCountMax: 30,
+          ...extra
         });
-    });
+    }));
   }
 
   private async queryJumpServerAssets(
@@ -1854,7 +2003,7 @@ export class SshExecutorService {
     const bastionServer = this.serverRegistry.getServer(bastionId);
     const bastionCredentials = this.credentialResolver.resolve(bastionServer);
 
-    return new Promise<JumpServerAssetCandidate[]>((resolve, reject) => {
+    return this.connectWithLegacyFallback<JumpServerAssetCandidate[]>((extra) => new Promise<JumpServerAssetCandidate[]>((resolve, reject) => {
       const client = this.createSshClient(bastionCredentials.password);
       let settled = false;
 
@@ -1927,9 +2076,10 @@ export class SshExecutorService {
           tryKeyboard: true,
           readyTimeout: Math.min(timeoutMs, 20000),
           keepaliveInterval: 10000,
-          keepaliveCountMax: 30
+          keepaliveCountMax: 30,
+          ...extra
         });
-    });
+    }));
   }
 
   private async enterJumpServerTarget(
@@ -2031,7 +2181,7 @@ export class SshExecutorService {
     const server = this.serverRegistry.getServer(bastionServerId);
     const credentials = this.credentialResolver.resolve(server);
 
-    return new Promise<ManagedSshConnection>((resolve, reject) => {
+    return this.connectWithLegacyFallback<ManagedSshConnection>((extra) => new Promise<ManagedSshConnection>((resolve, reject) => {
       const client = this.createSshClient(credentials.password);
       let settled = false;
 
@@ -2138,9 +2288,10 @@ export class SshExecutorService {
           tryKeyboard: true,
           readyTimeout: Math.min(timeoutMs, 20000),
           keepaliveInterval: 10000,
-          keepaliveCountMax: 30
+          keepaliveCountMax: 30,
+          ...extra
         });
-    });
+    }));
   }
 
   isJumpServerBastion(server: ReturnType<ServerRegistryService["getServer"]>) {
