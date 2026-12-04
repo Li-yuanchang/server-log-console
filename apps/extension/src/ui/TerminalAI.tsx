@@ -1,6 +1,6 @@
 // @ts-ignore vite 的 ?inline 导入返回 CSS 文本，无类型声明
 import aiPanelCss from "./ai-panel.css?inline";
-import { useState, useRef, useEffect, useCallback, useMemo, Fragment } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo, Fragment, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Send, Loader, Sparkles, Plus, X, Terminal as TerminalIcon, Copy, CornerDownLeft, TextSelect, CircleCheck, ChevronDown, Check, Minus, Settings2, Zap, ShieldCheck, Shield, ShieldAlert } from "lucide-react";
 import {
@@ -18,7 +18,10 @@ import {
 } from "./ai-service.js";
 import type { AIConfig, AIMessage, ChatMessage } from "./ai-service.js";
 import { TerminalAISettings } from "./TerminalAISettings.js";
+import { splitAIReply, visibleAIContent } from "./terminal-ai-display.js";
 import { formatKeyHint } from "./key-hints.js";
+import { AiSprite } from "./AiSprite.js";
+import type { AiSpriteStyle } from "./useUiTheme.js";
 /* Markdown 渲染（2026-11-10）：与 Vercel ai-chatbot / Cline 同一方案 */
 import { Streamdown } from "streamdown";
 import { cjk } from "@streamdown/cjk";
@@ -151,6 +154,11 @@ function useTerminalDomController(onExecute: (command: string) => void): Termina
 }
 
 interface TerminalAIProps {
+  spriteStyle?: AiSpriteStyle;
+  spriteTone?: "light" | "dark";
+  spriteMotion?: "normal" | "reduced";
+  spriteAccent?: string;
+  spriteHidden?: boolean;
   serverId: string;
   /* 最小化状态上报（2026-11-10）：球用 portal 渲染到 body，
      父级 .terminal-side-panel 无法用 :has() 探测到它，
@@ -250,7 +258,7 @@ function saveQuickOpen(on: boolean) {
 /* 命令卡运行态：idle → running（等待输出） → captured（已捕获输出，可分析） */
 type CardPhase = { state: "running" } | { state: "captured"; output: string; timedOut: boolean };
 type RunningCards = Record<string, CardPhase>;
-const cardKey = (messageId: string, index: number) => `${messageId}:${index}`;
+const cardKey = (messageId: string, position: number, index: number) => `${messageId}:${position}:${index}`;
 
 /* Markdown 渲染配置（2026-11-10）
    ------------------------------------------------------------------
@@ -405,7 +413,7 @@ function CommandCard(props: {
         </span>
         <span className="tai-step-kind">终端命令</span>
         {status ? <span className="tai-step-state">{status}</span> : null}
-        <span className="tai-step-txt">{command}</span>
+        {!expanded ? <span className="tai-step-txt">{command}</span> : <span className="tai-step-spacer" />}
         <span className="tai-step-chev" aria-hidden="true">
           <ChevronDown size={10} strokeWidth={2.4} />
         </span>
@@ -478,6 +486,7 @@ function CommandCard(props: {
 
 function MessageBubble(props: {
   msg: ChatMessage;
+  streaming?: boolean;
   executedBackupTokens: string[];
   runningCards: RunningCards;
   onExecute: (cmd: string, cardId: string) => void;
@@ -500,25 +509,26 @@ function MessageBubble(props: {
     );
   }
 
-  const parts = msg.content.split(/(```(?:bash|sh|shell)?\s*\n[\s\S]*?```)/g);
+  const parts = splitAIReply(msg.content);
 
   return (
     <div className="tai-row-ai">
-      {parts.map((part, i) => {
-        if (/^```(?:bash|sh|shell)?\s*\n/.test(part)) {
-          const inner = part.replace(/^```(?:bash|sh|shell)?\s*\n/, "").replace(/```$/, "").trim();
-          const lines = inner.split("\n").filter((l) => l.trim() && !l.trim().startsWith("#"));
+      {parts.map((part) => {
+        if (part.kind === "command") {
+          const lines = part.content.trim().split("\n").filter((l) => l.trim() && !l.trim().startsWith("#"));
           return (
-            <div key={i} className="tai-cmdlist">
+            <div key={part.position} className="tai-cmdlist">
               {lines.map((line, j) => {
-                const id = cardKey(msg.id, j);
+                const id = cardKey(msg.id, part.position, j);
                 return (
                   <CommandCard
                     key={j}
                     command={line.trim()}
                     cardId={id}
                     executedBackupTokens={props.executedBackupTokens}
-                    runningCards={props.runningCards}
+                    runningCards={props.runningCards[`auto:${line.trim()}`]
+                      ? { ...props.runningCards, [id]: props.runningCards[`auto:${line.trim()}`] }
+                      : props.runningCards}
                     onExecute={props.onExecute}
                     onAnalyze={props.onAnalyze}
                     analyzing={props.analyzingKey === id}
@@ -528,7 +538,7 @@ function MessageBubble(props: {
             </div>
           );
         }
-        const text = part.trim();
+        const text = visibleAIContent(part.content, props.streaming).trim();
         if (!text) return null;
         /* 2026-11-10：Markdown 渲染交给 Streamdown（与 Vercel ai-chatbot 同一选择）。
            此前是纯文本 p 标签，粗体、行内代码、列表全部原样显示成符号。
@@ -537,8 +547,9 @@ function MessageBubble(props: {
              · @streamdown/cjk 处理中日韩断行（中文长句不会撑破容器）
              · 支持 components 覆盖，代码块能替换成自己的样式 */
         return (
-          <div key={i} className="tai-ai-text tai-md">
+          <div key={part.position} className="tai-ai-text tai-md">
             <Streamdown
+              isAnimating={props.streaming}
               components={markdownComponents}
               shikiTheme={["github-light", "github-dark"]}
             >
@@ -558,6 +569,7 @@ export function TerminalAI(props: TerminalAIProps) {
   const [showSettings, setShowSettings] = useState(false);
   const [config, setConfig] = useState<AIConfig>(() => readAIConfig());
   const [streamContent, setStreamContent] = useState("");
+  const streamMessageIdRef = useRef(genId());
   const [executedBackupTokens, setExecutedBackupTokens] = useState<string[]>([]);
   const [contextLineCount, setContextLineCount] = useState(0);
   const [modelPopOpen, setModelPopOpen] = useState(false);
@@ -572,6 +584,13 @@ export function TerminalAI(props: TerminalAIProps) {
   /* 最小化为悬浮球（2026-11-10）：用户要求"缩成侧边 AI 萌宠"。
      实现选悬浮球而不是窄旁条 —— 不占终端宽度、不遮挡内容。 */
   const [minimized, setMinimized] = useState(false);
+  const [spriteHovered, setSpriteHovered] = useState(false);
+  const minimizedRef = useRef(false);
+  minimizedRef.current = minimized;
+  const [unreadReply, setUnreadReply] = useState(false);
+  useEffect(() => {
+    if (!minimized) setUnreadReply(false);
+  }, [minimized]);
   /* 上报给父级（TerminalWorkspace），让它收起 .terminal-side-panel */
   useEffect(() => {
     props.onMinimizedChange?.(minimized);
@@ -622,6 +641,7 @@ export function TerminalAI(props: TerminalAIProps) {
   }, [panelWidth, minimized]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const followScrollRef = useRef(true);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
 
@@ -676,6 +696,7 @@ export function TerminalAI(props: TerminalAIProps) {
   useEffect(() => {
     abortAIRequest();
     setMessages(readChatHistory(props.serverId));
+    setUnreadReply(false);
     setInput("");
     setIsLoading(false);
     setStreamContent("");
@@ -685,7 +706,7 @@ export function TerminalAI(props: TerminalAIProps) {
   }, [props.serverId]);
 
   useEffect(() => {
-    if (scrollRef.current) {
+    if (scrollRef.current && followScrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, streamContent, runningCards]);
@@ -779,6 +800,7 @@ export function TerminalAI(props: TerminalAIProps) {
     history: AIMessage[],
     autoRounds = 0,
   ) => {
+    streamMessageIdRef.current = genId();
     setIsLoading(true);
     setStreamContent("");
     try {
@@ -792,7 +814,7 @@ export function TerminalAI(props: TerminalAIProps) {
       );
       const commands = extractCommands(fullContent);
       const aiMsg: ChatMessage = {
-        id: genId(),
+        id: streamMessageIdRef.current,
         role: "assistant",
         content: fullContent,
         timestamp: Date.now(),
@@ -800,6 +822,7 @@ export function TerminalAI(props: TerminalAIProps) {
       };
       const withAi = [...nextMessages, aiMsg];
       setMessages(withAi);
+      if (minimizedRef.current) setUnreadReply(true);
 
       /* ---- 自动执行 ---- */
       const autoRuns = authMode === "readonly" ? [] : parseAutoRuns(fullContent);
@@ -891,6 +914,7 @@ export function TerminalAI(props: TerminalAIProps) {
 
     const userMsg: ChatMessage = { id: genId(), role: "user", content: text, timestamp: Date.now() };
     const nextMessages = [...messages, userMsg];
+    followScrollRef.current = true;
     setMessages(nextMessages);
     setInput("");
     await runRequest(nextMessages, buildHistory(nextMessages, text));
@@ -1047,27 +1071,33 @@ export function TerminalAI(props: TerminalAIProps) {
     );
   }
 
-  /* 最小化态：只渲染一个圆形悬浮球（2026-11-10）
+  /* 最小化态：显示主题中选择的小精灵。
      选悬浮球而非窄旁条 —— 不占终端宽度、不遮挡正文。
      球上有未读提示点时说明 AI 有新回复（此处以"对话非空"近似）。 */
   if (minimized) {
+    if (props.spriteHidden) return null;
     /* 最小化：球必须渲染到侧栏**外面** —— 侧栏会被 display:none 或宽度归零，
        球留在里面会一起消失。这里用 createPortal 挂到 body，
        再用 fixed 定位钉在终端区右下角。 */
     return createPortal(
       <button
         type="button"
-        className="tai-orb"
-        title="展开终端 AI"
+        className={`tai-orb tai-orb-${props.spriteStyle ?? "fireball"}${isLoading ? " is-busy" : ""}${unreadReply ? " has-reply" : ""}${props.spriteMotion === "reduced" ? " ai-sprite-reduced" : ""}`}
+        data-sprite-tone={props.spriteTone ?? "light"}
+        style={{ "--accent": props.spriteAccent || "#477c66" } as CSSProperties}
         aria-label="展开终端 AI"
+        onMouseEnter={() => setSpriteHovered(true)}
+        onMouseLeave={() => setSpriteHovered(false)}
+        onFocus={() => setSpriteHovered(true)}
+        onBlur={() => setSpriteHovered(false)}
         onMouseDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
           setMinimized(false);
         }}
       >
-        <Sparkles size={19} strokeWidth={1.85} />
-        {messages.length > 0 ? <span className="tai-orb-dot" aria-hidden="true" /> : null}
+        <AiSprite style={props.spriteStyle ?? "fireball"} busy={isLoading} unread={unreadReply} reduced={props.spriteMotion === "reduced"} hovered={spriteHovered} />
+        {unreadReply ? <span className="tai-orb-dot" aria-hidden="true" /> : null}
       </button>,
       document.body,
     );
@@ -1152,7 +1182,10 @@ export function TerminalAI(props: TerminalAIProps) {
       </div>
 
       {/* Messages */}
-      <div ref={scrollRef} className="tai-messages">
+      <div ref={scrollRef} className="tai-messages" onScroll={(event) => {
+        const el = event.currentTarget;
+        followScrollRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+      }}>
         {terminalAvailable && messages.length > 0 ? (
           <div className="tai-divider">
             <TerminalIcon size={12} />
@@ -1203,9 +1236,15 @@ export function TerminalAI(props: TerminalAIProps) {
         ))}
 
         {isLoading && streamContent && (
-          <div className="tai-row-ai tai-ai-streaming">
-            <p className="tai-ai-text">{streamContent}</p>
-          </div>
+          <MessageBubble
+            msg={{ id: streamMessageIdRef.current, role: "assistant", content: streamContent, timestamp: 0 }}
+            streaming
+            executedBackupTokens={executedBackupTokens}
+            runningCards={runningCards}
+            onExecute={(cmd, cardId) => void handleExecute(cmd, cardId)}
+            onAnalyze={(cmd, output, cardId) => void handleAnalyze(cmd, output, cardId)}
+            analyzingKey={analyzingKey}
+          />
         )}
 
         {isLoading && !streamContent && (

@@ -6,6 +6,7 @@ import "./fonts.css";
 import "./styles.css";
 import "./theme-modern.css";
 import "./theme-modern-v2.css";
+import "./ui/ai-sprite.css";
 // 服务器性能监控面板（B 骨架 + A 磁盘块，2026-10 重设计）：
 // smp- 前缀 + container query 响应式，须在 theme-modern-v2.css（其 §35 已收编旧
 // server-status-* 对齐规则）之后加载以接管旧 server-status-* 的视觉

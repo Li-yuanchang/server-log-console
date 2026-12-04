@@ -110,6 +110,7 @@ contextBridge.exposeInMainWorld("slcDesktopUpdate", {
   download: () => ipcRenderer.invoke("slc:update:download"),
   install: () => ipcRenderer.invoke("slc:update:install"),
   setSource: (url) => ipcRenderer.invoke("slc:update:set-source", url),
+  testSource: (url) => ipcRenderer.invoke("slc:update:test-source", url),
   onUpdateState: (callback) => {
     const handler = (_event, state) => callback(state);
     ipcRenderer.on("slc:update:state", handler);

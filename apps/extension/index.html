@@ -94,8 +94,9 @@
         font-family:-apple-system,BlinkMacSystemFont,'Geist Sans','PingFang SC',sans-serif;
         transition:opacity .25s ease;
       }
-      .splash{display:flex;flex-direction:column;align-items:center;text-align:center;animation:splash-in .45s cubic-bezier(.2,.7,.3,1)}
-      @keyframes splash-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+      .splash{display:flex;flex-direction:column;align-items:center;text-align:center;animation:splash-in .62s cubic-bezier(.22,1,.36,1) both}
+      @keyframes splash-in{from{opacity:.35;transform:translateY(9px) scale(.98)}to{opacity:1;transform:none}}
+      #app-loading.is-complete .splash-status{color:var(--sk-accent)}
       @media (prefers-reduced-motion:reduce){.splash{animation:none}}
       /* 统一 logo 加载语言：icon.svg 的「severity 点 + 消息条」三行日志行徽标 + 波纹双环
          （定稿 docs/prototypes/log-preview-empty-v4-2026-11.html L1.0；无 spinner，徽标即唯一动效源） */
@@ -114,17 +115,22 @@
       .lg-ring{position:absolute;inset:-2px;border-radius:22.5%;border:1.5px solid color-mix(in srgb,var(--sk-accent) 32%,transparent);animation:lg-ripple 2.6s ease-out infinite;pointer-events:none}
       .lg-ring-2{animation-delay:1.3s}
       @keyframes lg-ripple{0%{transform:scale(1);opacity:.5}100%{transform:scale(1.42);opacity:0}}
+      .splash .lg-mark{box-shadow:none;animation:splash-breathe 2s ease-in-out infinite}
+      .splash .lg-ring{border-color:color-mix(in srgb,var(--sk-accent) 23%,transparent);animation:splash-ring 2s ease-in-out infinite}
+      .splash .lg-ring-2{inset:-9px;border-color:color-mix(in srgb,var(--sk-accent) 13%,transparent);animation-delay:-1s}
+      @keyframes splash-breathe{0%,100%{transform:scale(.985)}50%{transform:scale(1.025)}}
+      @keyframes splash-ring{0%,100%{opacity:.3;transform:scale(.97)}50%{opacity:.8;transform:scale(1.04)}}
       @media (prefers-reduced-motion:reduce){.lg-row,.lg-ring{animation:none}}
       .splash .lg-rip{margin-bottom:14px}
-      .splash-word{font-size:15px;font-weight:650;letter-spacing:-.01em;color:var(--sk-ink)}
+      .splash-word{font-size:14px;font-weight:500;letter-spacing:-.01em;color:var(--sk-ink)}
       .splash-sub{margin-top:2px;font-size:10.5px;font-family:'Geist Mono',ui-monospace,monospace;letter-spacing:.08em;color:var(--sk-ink-muted)}
       .splash-status{margin-top:18px;font-size:12px;color:var(--sk-ink-muted)}
       /* livebar 细进度线（原型 ⑤⑦ 同款）：不定态扫动，替代纯文案等待 */
-      .splash-livebar{margin-top:16px;width:220px;height:5px;border-radius:999px;background:color-mix(in srgb,var(--sk-ink) 8%,transparent);overflow:hidden;position:relative}
-      .splash-livebar i{position:absolute;top:0;bottom:0;left:0;width:42%;border-radius:999px;background:var(--sk-accent);animation:splash-slide 1.4s ease-in-out infinite}
-      @keyframes splash-slide{0%{transform:translateX(-100%)}100%{transform:translateX(340%)}}
-      @media (prefers-reduced-motion:reduce){.splash-livebar i{animation:none}}
-      html[data-slc-electron="1"] .splash{transform:translateY(14px)}
+      .splash-livebar{margin-top:16px;width:160px;height:2px;border-radius:999px;background:color-mix(in srgb,var(--sk-accent) 12%,transparent);overflow:hidden;position:relative}
+      .splash-livebar i{position:absolute;top:0;bottom:0;left:0;width:42%;border-radius:999px;background:var(--sk-accent);animation:splash-slide 1.5s cubic-bezier(.4,0,.2,1) infinite}
+      @keyframes splash-slide{0%{transform:translateX(-105%)}52%{transform:translateX(92%)}100%{transform:translateX(245%)}}
+      #app-loading.is-complete .splash-livebar i{animation:none;transform:none;width:100%;transition:width .35s cubic-bezier(.2,.7,.3,1)}
+      @media (prefers-reduced-motion:reduce){.splash .lg-mark,.splash .lg-ring,.splash-livebar i{animation:none}}
       html[data-slc-pip="1"] #app-loading{--sk-bg:#0a0a0a;--sk-panel:#111111;--sk-muted:rgba(126,200,227,.14);--sk-line:rgba(126,200,227,.08);--sk-ink:rgba(255,255,255,.92);--sk-ink-soft:rgba(195,208,224,.72);--sk-ink-muted:rgba(195,208,224,.6);--sk-accent:#7ec8e3}
     </style>
     <script type="module" src="./src/main.tsx"></script>

@@ -10,6 +10,7 @@ import { FileBrowserContentColumn } from "./FileBrowserContentColumn.js";
 import { FileBrowserGrid } from "./FileBrowserGrid.js";
 import { FileBrowserHistoryDropdown } from "./FileBrowserHistoryDropdown.js";
 import { FileBrowserPathbar, buildBreadcrumbItems } from "./FileBrowserPathbar.js";
+import { findTypedPath, resolveTypedPath, splitPathTarget, typedPathCandidates } from "./filePathNavigation.js";
 import { FileBrowserTableRows } from "./FileBrowserTableRows.js";
 import { FileBrowserTreeColumn } from "./FileBrowserTreeColumn.js";
 import { looksLikeJumpServer } from "./terminal-utils.js";
@@ -561,6 +562,8 @@ export function App() {
     setTerminalFontFamily,
     motionMode,
     setMotionMode,
+    aiSpriteStyle,
+    setAiSpriteStyle,
     dynamicBackground,
     setDynamicBackground,
     watermarkEnabled,
@@ -1112,17 +1115,20 @@ export function App() {
       if (splashStateRef.current.removed) return;
       splashStateRef.current.removed = true;
       window.clearTimeout(splashStateRef.current.timeout);
-      /* 最短展示 700ms（大屏/小屏同一策略）：本地服务就绪过快时启动页不至于只闪一下 */
+      /* 给入场和等待一个完整节拍，再以就绪状态交接给工作台。 */
       const shownAt = Number((window as any).__SLC_SPLASH_SHOWN_AT__) || 0;
-      const remaining = Math.max(0, 700 - (Date.now() - shownAt));
+      const remaining = Math.max(0, 1200 - (Date.now() - shownAt));
       window.setTimeout(() => {
-        splash.style.opacity = "0";
+        splash.classList.add("is-complete");
+        const status = splash.querySelector(".splash-status");
+        if (status) status.textContent = "已就绪";
         window.setTimeout(() => {
-          splash.remove();
-          /* 2026-11-12 抖动修复：splash 在场时抑制 lp3 入场动画（html[data-splash]），
-             移除 splash 后才放行 —— 消除「淡出 + 内容上浮」双重运动叠加 */
-          document.documentElement.removeAttribute("data-splash");
-        }, 350);
+          splash.style.opacity = "0";
+          window.setTimeout(() => {
+            splash.remove();
+            document.documentElement.removeAttribute("data-splash");
+          }, 420);
+        }, 180);
       }, remaining);
     };
     if (localServiceState === "checking") {
@@ -2761,14 +2767,15 @@ export function App() {
   async function browseDirectoryWithNav(path: string, options?: { replace?: boolean; silent?: boolean }) {
     const fromPath = normalizeDirectoryNavPath(directoryPath || "/");
     const openedPath = await browseLogFiles(path, { manual: true, silent: options?.silent });
-    if (!openedPath) return;
+    if (!openedPath) return null;
     const normalizedOpenedPath = normalizeDirectoryNavPath(openedPath);
-    if (options?.replace || normalizedOpenedPath === fromPath) return;
+    if (options?.replace || normalizedOpenedPath === fromPath) return openedPath;
     setDirectoryNavBackStack((stack) => {
       const last = stack[stack.length - 1];
       return last === fromPath ? stack : [...stack, fromPath].slice(-80);
     });
     setDirectoryNavForwardStack([]);
+    return openedPath;
   }
 
   async function navigateDirectoryHistory(direction: "back" | "forward") {
@@ -3982,6 +3989,38 @@ export function App() {
     void openEntry(entry);
   };
 
+  async function goToTypedPath(value: string): Promise<string | null> {
+    if (!serverId) return "请先选择服务器。";
+    if (!value.trim()) return "请输入目录或文件路径。";
+    const typed = resolveTypedPath(value, directoryPath || "/");
+    const tryOpenDirectory = async () => {
+      for (const path of typedPathCandidates(value, directoryPath || "/")) {
+        try {
+          if (await browseDirectoryWithNav(path, { silent: true })) return true;
+        } catch { /* 继续尝试容错后的路径 */ }
+      }
+      return false;
+    };
+    try {
+      const target = await findTypedPath(value, directoryPath || "/", fetchDirectoryListing);
+      if (!target) {
+        // 目标目录可进入、但父目录未授权列举或条目是符号链接时，直接尝试目录读取。
+        return await tryOpenDirectory() ? null : `找不到路径：${typed}。请检查名称或读取权限后重试。`;
+      }
+      if (target.entry?.kind === "file") {
+        const parent = splitPathTarget(target.path).parent;
+        const opened = await browseDirectoryWithNav(parent);
+        return opened ? null : `无法进入文件所在目录：${parent}。请检查读取权限和连接。`;
+      }
+      const opened = await browseDirectoryWithNav(target.path);
+      return opened ? null : `无法进入目录：${target.path}。请检查读取权限和连接。`;
+    } catch (error) {
+      if (await tryOpenDirectory()) return null;
+      const detail = error instanceof Error ? error.message : "未知错误";
+      return `无法前往 ${typed}：${detail}。请检查路径、权限和连接。`;
+    }
+  }
+
   /* 批量条提示 ③：拖拽移动 —— 文件行拖到目录树节点上完成移动。
      moveRemoteEntries 只用 path/name（rename API），从路径重建 entry 即可；
      防呆：目标目录是自身或其子目录时跳过（否则服务端报嵌套错误）。 */
@@ -4224,6 +4263,10 @@ export function App() {
             terminalCursorStyle={terminalCursorStyle}
             terminalCursorBlink={terminalCursorBlink}
             terminalThemeKey={resolvedTheme.id}
+            aiSpriteStyle={aiSpriteStyle}
+            aiSpriteTone={resolvedTheme.tone}
+            aiSpriteMotion={motionMode}
+            aiSpriteAccent={uiAccentOverride ?? resolvedTheme.v.accent}
             terminalOverlay={terminalOverlay}
             onToggleTerminalOverlay={toggleTerminalOverlay}
             onTogglePopup={() => undefined}
@@ -4465,7 +4508,8 @@ export function App() {
                     onSetDirectoryInput={setDirectoryInput}
                     onEnterEditMode={enterPathbarEditMode}
                     onExitEditMode={exitPathbarEditMode}
-                    onOpenFromInput={() => { void openDirectoryFromInput(); }}
+                    onOpenFromInput={goToTypedPath}
+                    onListSuggestions={fetchDirectoryListing}
                     onCommitDirectoryPath={(path) => { void browseDirectoryWithNav(path); }}
                   />
                   <div className="workspace-actions">
@@ -4709,6 +4753,11 @@ export function App() {
                 terminalCursorStyle={terminalCursorStyle}
                 terminalCursorBlink={terminalCursorBlink}
                 terminalThemeKey={resolvedTheme.id}
+                aiSpriteStyle={aiSpriteStyle}
+                aiSpriteTone={resolvedTheme.tone}
+                aiSpriteMotion={motionMode}
+                aiSpriteAccent={uiAccentOverride ?? resolvedTheme.v.accent}
+                aiSpriteHidden={showConnectionSettings}
                 terminalOverlay={terminalOverlay}
                 onToggleTerminalOverlay={toggleTerminalOverlay}
                 onTogglePopup={toggleTerminalPopup}
@@ -5853,6 +5902,8 @@ export function App() {
                 terminalFontFamily,
                 onTerminalFontFamilyChange: setTerminalFontFamily,
                 motionMode,
+                aiSpriteStyle,
+                onAiSpriteStyleChange: setAiSpriteStyle,
                 dynamicBackground,
                 watermarkEnabled,
                 watermarkTemplate,

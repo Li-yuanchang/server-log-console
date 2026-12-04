@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <style>
+  @layer features {
+    .home { height: 100%; overflow: auto; }
+    .home-inner { max-width: 1080px; margin: 0 auto; padding: var(--sp-6) var(--sp-5) var(--sp-8); display: grid; gap: var(--sp-5); }
+    .home-head { display: flex; align-items: flex-end; gap: var(--sp-4); flex-wrap: wrap; }
+    .home-head h1 { font-size: var(--fs-xl); font-weight: var(--fw-b); color: var(--ink); }
+    .home-head p { color: var(--ink-3); font-size: var(--fs-s); margin-top: var(--sp-1); }
+    .quick { display: flex; gap: var(--sp-2); align-items: flex-start; }
+    .quick .field { flex: 1; margin: 0; }
+    .quick .reason { margin-top: var(--sp-1); }
+    .open-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-3); }
+    .sess-card { padding: var(--sp-3) var(--sp-4); display: grid; gap: var(--sp-2); cursor: pointer; text-align: left; }
+    .sess-card:hover { border-color: var(--accent-line); }
+    .sess-card[data-active='true'] { border-color: var(--accent); background: var(--accent-soft); }
+    .sess-card .top { display: flex; align-items: center; gap: var(--sp-2); }
+    .sess-card .name { font-weight: var(--fw-m); color: var(--ink); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sess-card .meta { color: var(--ink-3); font-size: var(--fs-s); }
+    .sess-card .acts { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
+    .sec-head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+    .sec-head h2 { font-size: var(--fs-m); font-weight: var(--fw-m); color: var(--ink); }
+    .sec-head .muted { font-size: var(--fs-s); }
+    .srv-tools { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--sp-2); }
+    .srv-tools .input-wrap { flex: 1; min-width: 200px; }
+    .grp-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); background: var(--surface-2); color: var(--ink-2); font-size: var(--fs-s); font-weight: var(--fw-m); cursor: pointer; border-top: 1px solid var(--line); user-select: none; }
+    .grp-head:first-child { border-top: 0; border-radius: var(--r-l) var(--r-l) 0 0; }
+    .grp-head .chev { transition: transform .15s; color: var(--ink-4); }
+    .grp[data-open='false'] .chev { transform: rotate(-90deg); }
+    .grp[data-open='false'] .grp-rows { display: none; }
+    .srv-row { display: grid; grid-template-columns: 16px minmax(140px, 1.2fr) minmax(160px, 1.4fr) minmax(110px, 1fr) auto; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--line); font-size: var(--fs-s); }
+    .srv-row:hover { background: var(--surface-2); }
+    .srv-row .nm { color: var(--ink); font-weight: var(--fw-m); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .srv-row .addr, .srv-row .via { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .srv-row .acts { display: flex; gap: var(--sp-1); justify-content: flex-end; }
+    .srv-row mark { background: var(--accent-soft); color: var(--accent); border-radius: 2px; }
+    .side-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+    .tip-list { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-s); color: var(--ink-2); }
+    .tip-list li { display: flex; gap: var(--sp-2); align-items: center; }
+    .imp-row { display: grid; grid-template-columns: 20px 1fr auto; gap: var(--sp-2); align-items: start; padding: var(--sp-2) 0; border-top: 1px solid var(--line); font-size: var(--fs-s); }
+    .imp-row:first-child { border-top: 0; }
+    .imp-row .diff { grid-column: 2 / 4; display: grid; gap: 2px; color: var(--ink-3); }
+    .imp-row .diff .old { color: var(--err); text-decoration: line-through; }
+    .imp-row .diff .new { color: var(--ok); }
+    @container app (max-width: 720px) {
+      .home-inner { padding: var(--sp-4) var(--sp-3) var(--sp-6); }
+      /* 窄屏：名称、地址、操作纵向排列，操作行占满宽度，不再挤压名称列 */
+      .srv-row { grid-template-columns: 16px minmax(0, 1fr); row-gap: var(--sp-1); }
+      .srv-row .nm { grid-column: 2; }
+      .srv-row .addr { grid-column: 2; grid-row: 2; }
+      .srv-row .via { display: none; }
+      .srv-row .acts { grid-column: 2; grid-row: 3; justify-content: flex-start; flex-wrap: wrap; }
+      .side-grid { grid-template-columns: 1fr; }
+      .quick { flex-direction: column; align-items: stretch; }
+    }
+  }
+  </style>
+</head>
+<body>
+  <script src="shell.js"></script>
+  <script>
+  (function () {
+    const { icon, esc, $, $$, toast, menu, confirm, drawer } = SLC;
+
+    /* 演示数据：已打开会话来自 SLC.sessions；其余服务器与 shell.js EXTRA_SERVERS 保持一致 */
+    const extra = [
+      { id: 'x1', name: 'staging-web-02', group: '测试', user: 'deploy', host: '10.0.5.12', port: 22, via: '直连', state: 'idle', lastUsed: '昨天' },
+      { id: 'x2', name: 'gw-edge-01', group: '生产', user: 'root', host: '172.16.0.8', port: 2222, via: '堡垒机 jms-prod', state: 'idle', lastUsed: '3 天前' },
+      { id: 'x3', name: '批处理-job-01', group: '其他', user: 'batch', host: '10.0.7.30', port: 22, via: '直连', state: 'nocred', lastUsed: '从未' },
+    ];
+    const fav = new Set(JSON.parse(localStorage.getItem('slc2:favServers') || '["s1"]'));
+    const GROUPS = ['生产', '测试', '其他'];
+    const collapsed = new Set();
+    let filter = '';
+
+    const all = () => SLC.sessions.map((s) => Object.assign({ open: true }, s)).concat(extra.map((x) => Object.assign({ open: false }, x)));
+    const stateChip = (s) => {
+      if (!s.open) return s.state === 'nocred' ? `<span class='chip warn'>缺少凭证</span>` : `<span class='chip'>未打开</span>`;
+      return { ok: `<span class='chip ok'>${s.latency}ms</span>`, warn: `<span class='chip warn'>延迟 ${s.latency}ms</span>`, hold: `<span class='chip warn'>会话保留 ${s.hold}s</span>`, err: `<span class='chip err'>已断开</span>`, connecting: `<span class='chip info'>连接中…</span>` }[s.state] || '';
+    };
+    const dotCls = (s) => (!s.open ? (s.state === 'nocred' ? 'warn' : '') : ({ ok: 'ok', warn: 'warn', hold: 'hold', err: 'err', connecting: 'info pulse' }[s.state]));
+    const hl = (t) => { const v = esc(t); if (!filter) return v; const i = t.toLowerCase().indexOf(filter); if (i < 0) return v; return esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + filter.length)) + '</mark>' + esc(t.slice(i + filter.length)); };
+
+    const stage = `<div class='home'><div class='home-inner'>
+      <div class='home-head'><div class='grow'><h1>服务器</h1><p>打开会话后进入文件 / 日志 / 终端 / 监控模式；会话之间状态互相独立。</p></div>
+        <button class='btn ghost' data-act='import'>${icon('download', 's')}从 FinalShell / Xshell 导入</button>
+        <button class='btn primary' data-act='add'>${icon('plus', 's')}新建服务器</button></div>
+      <div class='card'><div class='card-body'><div class='quick'>
+        <div class='field'><div class='input-wrap'>${icon('terminal', 's')}<input class='input mono' id='quick' placeholder='快速连接：user@host[:port]，例如 root@10.0.3.21:22' aria-label='快速连接'></div><span class='reason' id='quick-reason' hidden></span></div>
+        <button class='btn primary' data-act='quick'>${icon('plug', 's')}连接</button></div></div></div>
+      <section><div class='sec-head'><h2>已打开的会话</h2><span class='muted' id='open-count'></span><span class='grow'></span><button class='btn ghost s' data-act='multi'>${icon('layers', 's')}多节点工作区</button></div><div class='open-grid' id='open-grid'></div></section>
+      <section><div class='sec-head'><h2>全部服务器</h2><span class='muted' id='all-count'></span></div>
+        <div class='srv-tools'><div class='input-wrap'>${icon('search', 's')}<input class='input' id='flt' placeholder='按名称、主机、分组筛选' aria-label='筛选服务器'></div>
+          <div class='seg' data-seg id='scope'><button aria-pressed='true' data-value='all'>全部</button><button aria-pressed='false' data-value='fav'>★ 收藏</button><button aria-pressed='false' data-value='issue'>有问题</button></div></div>
+        <div class='card' id='srv-list'></div></section>
+      <div class='side-grid'>
+        <div class='card'><div class='card-head'><b>快捷键</b></div><ul class='tip-list'>
+          <li><span class='kbd'>${SLC.MOD}K</span>搜索服务器、命令、最近文件</li><li><span class='kbd'>${SLC.MOD}1–4</span>切换文件 / 日志 / 终端 / 监控</li><li><span class='kbd'>${SLC.MOD}J</span>任务中心</li><li><span class='kbd'>${SLC.MOD},</span>设置中心</li></ul></div>
+        <div class='card'><div class='card-head'><b>网关</b><span class='grow'></span><span class='chip ok'>运行中</span></div><ul class='tip-list'>
+          <li>${icon('server', 'xs')}<span class='mono'>http://localhost:4040</span></li><li>${icon('shield', 'xs')}凭证加密保存在本机 <span class='mono'>~/.server-log-console/</span></li><li>${icon('info', 'xs')}<a href='settings.html'>在设置中心管理网关与凭证 ›</a></li></ul></div>
+      </div>
+    </div></div>`;
+
+    SLC.mount({ mode: 'home', title: '服务器', ctx: false, inspector: false, stage,
+      palette: [{ icon: 'plus', title: '新建服务器', run: () => editDrawer() }, { icon: 'download', title: '从 FinalShell / Xshell 导入', run: () => importDrawer() }] });
+
+    function renderOpen() {
+      const act = SLC.active();
+      $('#open-count').textContent = `${SLC.sessions.length} 个`;
+      $('#open-grid').innerHTML = SLC.sessions.map((raw) => {
+        const s = Object.assign({ open: true }, raw);
+        const broken = s.state === 'hold' || s.state === 'err';
+        return `<div class='card sess-card' data-sid='${s.id}' data-active='${s.id === act.id}' tabindex='0' role='button' aria-label='进入 ${esc(s.name)}'>
+          <div class='top'><span class='dot ${dotCls(s)}'></span><span class='name'>${esc(s.name)}</span>${stateChip(s)}</div>
+          <div class='meta mono'>${esc(s.user)}@${esc(s.host)}:${s.port}</div><div class='meta'>${esc(s.via)}</div>
+          <div class='acts'>${broken ? `<button class='btn s primary' data-act='reconnect' data-id='${s.id}'>${icon('refresh', 'xs')}重连</button><button class='btn s ghost' data-act='cred' data-id='${s.id}'>${icon('key', 'xs')}编辑凭证</button>`
+            : `<a class='btn s ghost' href='logs.html' data-act='go' data-id='${s.id}'>${icon('fileText', 'xs')}日志</a><a class='btn s ghost' href='files.html' data-act='go' data-id='${s.id}'>${icon('folder', 'xs')}文件</a><a class='btn s ghost' href='terminal.html' data-act='go' data-id='${s.id}'>${icon('terminal', 'xs')}终端</a>`}</div></div>`;
+      }).join('');
+    }
+
+    function renderList() {
+      const scope = ($(`#scope [aria-pressed='true']`) || {}).dataset?.value || 'all';
+      const list = all().filter((s) => {
+        if (filter && !`${s.name} ${s.host} ${s.group} ${s.user}`.toLowerCase().includes(filter)) return false;
+        if (scope === 'fav' && !fav.has(s.id)) return false;
+        if (scope === 'issue' && !(['warn', 'hold', 'err', 'nocred'].includes(s.state))) return false;
+        return true;
+      });
+      $('#all-count').textContent = `${list.length} / ${all().length} 台`;
+      if (!list.length) {
+        $('#srv-list').innerHTML = `<div class='empty' style='padding:var(--sp-6)'>${icon('search')}<p>没有匹配「${esc(filter || (scope === 'fav' ? '★ 收藏' : '有问题'))}」的服务器</p><div class='row' style='justify-content:center;gap:var(--sp-2)'><button class='btn s ghost' data-act='clear'>清除筛选</button><button class='btn s primary' data-act='add'>${icon('plus', 'xs')}新建服务器</button></div></div>`;
+        return;
+      }
+      $('#srv-list').innerHTML = GROUPS.map((g) => {
+        const rows = list.filter((s) => s.group === g);
+        if (!rows.length) return '';
+        return `<div class='grp' data-open='${!collapsed.has(g)}'><div class='grp-head' data-act='grp' data-g='${esc(g)}'><span class='chev'>${icon('chevronDown', 'xs')}</span>${esc(g)}<span class='muted num'>${rows.length}</span></div><div class='grp-rows'>${rows.map(rowHtml).join('')}</div></div>`;
+      }).join('');
+    }
+    function rowHtml(s) {
+      const primary = !s.open
+        ? (s.state === 'nocred' ? `<button class='btn s' data-act='cred-x' data-id='${s.id}'>${icon('key', 'xs')}补充凭证</button>` : `<button class='btn s' data-act='open' data-id='${s.id}'>${icon('play', 'xs')}打开会话</button>`)
+        : `<button class='btn s ghost' data-act='enter' data-id='${s.id}'>${icon('chevronRight', 'xs')}进入</button>`;
+      return `<div class='srv-row' data-id='${s.id}'><span class='dot ${dotCls(s)}'></span><span class='nm' title='${esc(s.name)}'>${hl(s.name)}</span><span class='addr mono'>${esc(s.user)}@${hl(s.host)}:${s.port}</span><span class='via'>${esc(s.via)}</span>
+        <span class='acts'>${stateChip(s)}<button class='icon-btn s' data-act='fav' data-id='${s.id}' aria-label='收藏' data-tip='${fav.has(s.id) ? '取消收藏' : '收藏'}' aria-pressed='${fav.has(s.id)}'>${icon('star', 'xs')}</button>${primary}<button class='icon-btn s' data-act='row-menu' data-id='${s.id}' aria-label='更多'>${icon('more', 's')}</button></span></div>`;
+    }
+    const byId = (id) => all().find((s) => s.id === id);
+
+    /* 进入已打开的会话：与卡片「日志」入口一致，先写入活动会话再跳转 */
+    function goSession(id, href) {
+      try { localStorage.setItem('slc2:session', id); } catch (err) { /* 隐私模式忽略 */ }
+      location.href = `${href}?sid=${encodeURIComponent(id)}`;
+    }
+    /* 未打开的主机：用地址参数 + 存储显式带上 user@host:port，由日志页据此建立会话（原型中壳层尚未提供新建会话接口） */
+    function goConnect(s) {
+      const target = `${s.user}@${s.host}:${s.port || 22}`;
+      try { localStorage.setItem('slc2:pending-connect', JSON.stringify({ target, name: s.name, id: s.id || '', at: Date.now() })); } catch (err) { /* 隐私模式忽略 */ }
+      location.href = `logs.html?connect=${encodeURIComponent(target)}${s.id ? `&sid=${encodeURIComponent(s.id)}` : ''}`;
+    }
+    function openServer(s) {
+      const target = `${s.user}@${s.host}:${s.port || 22}`;
+      const hit = SLC.sessions.find((x) => x.host === s.host && x.user === s.user && +x.port === +(s.port || 22));
+      if (hit) { toast(`${target} 已是打开的会话「${hit.name}」`, 'info', { action: { label: '进入日志', run: () => goSession(hit.id, 'logs.html') } }); return; }
+      toast(`正在连接 ${target}…`, 'info', { duration: 900 });
+      setTimeout(() => toast(`${target} 可以连接（原型演示：会话页签由壳层统一管理，进入日志后按该主机建立会话）`, 'ok', { duration: 8000, action: { label: '进入日志', run: () => goConnect(s) } }), 900);
+    }
+    function editDrawer(s) {
+      const v = s || { name: '', host: '', port: 22, user: 'root', via: '直连', group: '测试' };
+      drawer({ title: s ? `编辑 · ${s.name}` : '新建服务器', icon: s ? 'pencil' : 'plus',
+        html: `<div class='field'><label>名称</label><input class='input' data-f='name' value='${esc(v.name)}' placeholder='如 prod-api-02'></div>
+          <div class='row'><div class='field grow'><label>主机</label><input class='input mono' data-f='host' value='${esc(v.host)}' placeholder='10.0.3.22'></div><div class='field' style='width:88px'><label>端口</label><input class='input mono' data-f='port' value='${v.port}'></div></div>
+          <div class='field'><label>用户名</label><input class='input mono' data-f='user' value='${esc(v.user)}'></div>
+          <div class='field'><label>分组</label><div class='seg block' data-seg>${GROUPS.map((g) => `<button aria-pressed='${g === v.group}'>${g}</button>`).join('')}</div></div>
+          <div class='field'><label>认证方式</label><div class='seg block' data-seg><button aria-pressed='true'>密码</button><button aria-pressed='false'>私钥</button></div></div>
+          <div class='field'><label>密码</label><input class='input' type='password' placeholder='留空则首次连接时询问'><span class='hint'>${icon('shield', 'xs')} 加密保存在本机凭证库，不会上传。</span></div>
+          <div class='field'><label>连接路径</label><div class='seg block' data-seg><button aria-pressed='${v.via === '直连'}'>直连</button><button aria-pressed='${v.via !== '直连'}'>JumpServer 堡垒机</button></div></div>
+          <span class='reason' data-err hidden></span>`,
+        foot: `<button class='btn ghost' data-act='test'>${icon('activity', 's')}测试连接</button><span class='grow'></span><button class='btn ghost' data-close>取消</button><button class='btn primary' data-act='save'>保存</button>`,
+        onAction: (act, api) => {
+          const f = (k) => $(`[data-f='${k}']`, api.el).value.trim();
+          const err = $('[data-err]', api.el);
+          const bad = !f('name') ? '请填写名称' : !/^[\w.-]+$/.test(f('host')) ? '主机格式不正确' : !(+f('port') > 0 && +f('port') < 65536) ? '端口需在 1–65535 之间' : '';
+          err.hidden = !bad; err.textContent = bad;
+          if (bad) return;
+          if (act === 'test') { toast(`正在测试 ${f('user')}@${f('host')}:${f('port')}…`, 'info', { duration: 800 }); setTimeout(() => toast('连接正常 · 52ms', 'ok'), 800); }
+          if (act === 'save') {
+            if (s) Object.assign(s.open ? SLC.sessions.find((x) => x.id === s.id) : extra.find((x) => x.id === s.id), { name: f('name'), host: f('host'), port: +f('port'), user: f('user') });
+            else extra.push({ id: 'x' + Date.now(), name: f('name'), group: ($(`[data-seg] [aria-pressed='true']`, api.el) || {}).textContent || '其他', user: f('user'), host: f('host'), port: +f('port'), via: '直连', state: 'idle', lastUsed: '从未' });
+            api.close(); renderList(); toast(s ? '已保存修改' : `已添加 ${f('name')}`, 'ok');
+          }
+        } });
+    }
+    function importDrawer() {
+      const items = [
+        { k: 'new', name: 'prod-api-02', addr: 'root@10.0.3.22:22', note: '新增' },
+        { k: 'new', name: 'redis-内网-01', addr: 'root@10.8.1.5:22', note: '新增 · 经堡垒机 jms-prod' },
+        { k: 'mod', name: '测试-127.122', addr: 'app@192.168.127.122:22', diffs: [['端口', '22', '2202'], ['密码', '••••••', '（已更新）']] },
+        { k: 'same', name: 'prod-api-01', addr: 'root@10.0.3.21:22', note: '未变化' },
+      ];
+      const lab = { new: `<span class='chip ok'>新增</span>`, mod: `<span class='chip warn'>修改</span>`, same: `<span class='chip'>未变</span>` };
+      drawer({ title: '导入连接配置', icon: 'download',
+        html: `<div class='field'><div class='seg block' data-seg><button aria-pressed='true'>FinalShell</button><button aria-pressed='false'>Xshell</button></div><span class='hint mono'>已读取 ~/Library/FinalShell/conn/*.json · 4 条</span></div>
+          <div class='notice info'>${icon('info', 's')}<span>已存在的连接按字段比对；未变化的条目默认不勾选。</span></div>
+          <div>${items.map((it, i) => `<label class='imp-row'><input type='checkbox' data-i='${i}' ${it.k === 'same' ? '' : 'checked'}><span><b>${esc(it.name)}</b> <span class='mono muted'>${esc(it.addr)}</span></span>${lab[it.k]}${it.diffs ? `<span class='diff'>${it.diffs.map((d) => `<span>${esc(d[0])}：<span class='old mono'>${esc(d[1])}</span> → <span class='new mono'>${esc(d[2])}</span></span>`).join('')}</span>` : it.note && it.k !== 'same' ? `<span class='diff'>${esc(it.note)}</span>` : ''}</label>`).join('')}</div>`,
+        foot: `<span class='hint grow' data-sum></span><button class='btn ghost' data-close>取消</button><button class='btn primary' data-act='do'>导入所选</button>`,
+        onAction: (act, api) => {
+          if (act !== 'do') return;
+          const n = $$('input[type=checkbox]:checked', api.el).length;
+          if (!n) { toast('请至少勾选一条', 'warn'); return; }
+          api.close(); toast(`已导入 ${n} 条连接`, 'ok');
+          items.forEach((it, i) => { if (it.k === 'new' && api.el.querySelector(`[data-i='${i}']`)) extra.push({ id: 'imp' + i + Date.now(), name: it.name, group: '生产', user: 'root', host: it.addr.split('@')[1].split(':')[0], port: 22, via: '直连', state: 'idle' }); });
+          renderList();
+        } });
+    }
+    function rowMenu(anchor, s) {
+      menu(anchor, [
+        { header: true, label: `${s.user}@${s.host}:${s.port} · ${s.via}` },
+        s.open ? { icon: 'chevronRight', label: '进入会话', run: () => SLC.switchSession(s.id) } : { icon: 'play', label: '打开会话', run: () => openServer(s), disabled: s.state === 'nocred', reason: '缺少凭证，请先补充' },
+        { icon: 'activity', label: '测试连接', run: () => (s.open ? SLC.testConn(s) : (toast(`正在测试 ${s.name}…`, 'info', { duration: 800 }), setTimeout(() => toast(s.state === 'nocred' ? `连接失败：${s.user}@${s.host}:${s.port} 未配置凭证` : '连接正常 · 47ms', s.state === 'nocred' ? 'err' : 'ok'), 800))) },
+        { icon: 'pencil', label: '编辑…', run: () => (s.open ? SLC.credDrawer(SLC.sessions.find((x) => x.id === s.id)) : editDrawer(extra.find((x) => x.id === s.id))) },
+        { icon: 'copy', label: '复制 ssh 命令', run: () => SLC.copy(`ssh ${s.user}@${s.host} -p ${s.port}`, 'ssh 命令') },
+        '-',
+        { icon: 'trash', label: '删除服务器', danger: true, disabled: s.open, reason: '请先关闭该会话再删除', run: async () => {
+          const ok = await confirm({ title: `删除服务器 ${s.name}？`, danger: true, target: `${s.user}@${s.host}:${s.port}`, okText: '删除', body: '<p>会同时清除该服务器在本机凭证库中的凭证，此操作不可撤销。</p>' });
+          if (!ok) return; extra.splice(extra.findIndex((x) => x.id === s.id), 1); fav.delete(s.id); renderList(); toast(`已删除 ${s.name}`, 'ok');
+        } },
+      ]);
+    }
+
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest('[data-act]');
+      const card = e.target.closest('.sess-card');
+      if (!a && card) { SLC.switchSession(card.dataset.sid); return; }
+      if (!a || a.dataset.act.startsWith('shell-')) return;
+      const s = a.dataset.id && byId(a.dataset.id);
+      switch (a.dataset.act) {
+        case 'add': editDrawer(); break;
+        case 'import': importDrawer(); break;
+        case 'multi': location.href = 'multi.html'; break;
+        case 'quick': quickConnect(); break;
+        case 'go': e.preventDefault(); try { localStorage.setItem('slc2:session', s.id); } catch (err) { /* 隐私模式忽略 */ } location.href = a.getAttribute('href'); break;
+        case 'enter': SLC.switchSession(s.id); break;
+        case 'reconnect': e.stopPropagation(); s.state = 'connecting'; renderOpen(); toast(`正在重连 ${s.name}…`, 'info', { duration: 900 }); setTimeout(() => { const real = SLC.sessions.find((x) => x.id === s.id); real.state = 'ok'; real.latency = 44; renderOpen(); renderList(); toast(`${s.name} 已重新连接`, 'ok'); }, 1200); break;
+        case 'cred': e.stopPropagation(); SLC.credDrawer(SLC.sessions.find((x) => x.id === s.id)); break;
+        case 'cred-x': editDrawer(extra.find((x) => x.id === s.id)); break;
+        case 'open': openServer(s); break;
+        case 'fav': fav.has(s.id) ? fav.delete(s.id) : fav.add(s.id); localStorage.setItem('slc2:favServers', JSON.stringify([...fav])); renderList(); break;
+        case 'row-menu': rowMenu(a, s); break;
+        case 'grp': collapsed.has(a.dataset.g) ? collapsed.delete(a.dataset.g) : collapsed.add(a.dataset.g); renderList(); break;
+        case 'clear': filter = ''; $('#flt').value = ''; $$('#scope button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === 0))); renderList(); break;
+        default: break;
+      }
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('sess-card')) SLC.switchSession(e.target.dataset.sid); });
+    $('#flt').addEventListener('input', (e) => { filter = e.target.value.trim().toLowerCase(); renderList(); });
+    $('#scope').addEventListener('seg-change', renderList);
+    function quickConnect() {
+      const v = $('#quick').value.trim();
+      const r = $('#quick-reason');
+      const m = v.match(/^([\w.-]+)@([\w.-]+)(?::(\d{1,5}))?$/);
+      const bad = !v ? '请输入 user@host[:port]' : !m ? '格式应为 user@host[:port]，例如 root@10.0.3.21:22' : (m[3] && !(+m[3] > 0 && +m[3] < 65536)) ? `端口 ${m[3]} 超出范围（1–65535）` : '';
+      r.hidden = !bad; r.textContent = bad;
+      if (bad) { $('#quick').focus(); return; }
+      openServer({ name: `${m[1]}@${m[2]}`, user: m[1], host: m[2], port: +(m[3] || 22) });
+    }
+    $('#quick').addEventListener('keydown', (e) => { if (e.key === 'Enter') quickConnect(); });
+    $('#quick').addEventListener('input', () => { $('#quick-reason').hidden = true; });
+    document.addEventListener('slc:session', () => { renderOpen(); renderList(); });
+    setInterval(() => { if (SLC.sessions.some((s) => s.state === 'hold')) { renderOpen(); if (!document.activeElement || !document.activeElement.closest('#srv-list')) renderList(); } }, 1000);
+    renderOpen(); renderList();
+  })();
+  </script>
+</body>
+</html>

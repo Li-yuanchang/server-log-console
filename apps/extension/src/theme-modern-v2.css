@@ -2392,6 +2392,36 @@
   font-size: var(--fs-xs);
   padding: 0 1px;
 }
+.pathbar-suggestions {
+  z-index: 10000;
+  max-height: min(330px, 50vh);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .15);
+  -webkit-app-region: no-drag;
+}
+.pathbar-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pathbar-suggestion:hover, .pathbar-suggestion.is-active { background: var(--panel-muted); }
+.pathbar-suggestion-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pathbar-suggestion-kind, .pathbar-suggestion-hint { color: var(--ink-soft); font-size: var(--fs-xs); }
+.pathbar-suggestion-hint, .pathbar-suggestion-error { padding: 6px 9px; font-size: var(--fs-xs); }
+.pathbar-suggestion-error { color: var(--red); overflow-wrap: anywhere; }
 /* S6 行悬浮快捷组 —— 对齐原型 705-711：白卡片（panel 底 + line 描边 +
    radius 6 + padding 2 + gap 3 + 投影 0 4px 16px rgba(0,0,0,.1)），
    内含 5 个 .btn.icon.sm 独立描边小方钮（24×24）。
@@ -5484,7 +5514,7 @@ button.theme-modern.liveb,
      仍在六者之前加载，s5 规则并入本文件后相对六者的先后不变（顺序未翻转）；
    ④ 历史翻转（已在前两批收编记录核结，本批不新增）：初始时六个 align 文件在 s5 文件
      之后加载，pilot/批次 2 将其收编进本文件 §31-36 后变为 s5 文件在其后 —— 方向翻转
-     发生在前两批且当时已逐条核对（§36 记录：terminal-*/tai-* 类族与彼时类族分属不同
+     发生在前两批且当时已逐条核对（§36 记录：terminal 与 tai 类族与彼时类族分属不同
      组件树，唯一同特异性候选 button.liveb:hover × .terminal-pane-bar-actions
      button:hover 经 TSX 核对不共存）；本批维持「s5 规则胜 TIE」的现状。
    逐文件重叠核对（2026-11-16，脚本全选择器 / 类 token / 特异性扫描 + 逐属性值比对）：
@@ -5660,6 +5690,25 @@ button.theme-modern.liveb,
   background-repeat: no-repeat;
   background-position: center;
 }
+/* 单屏终端的背景以完整工作区为画布：AI 侧板只遮住右侧，
+   终端收窄时不再按剩余宽度重新 cover 缩放/居中。分屏仍由各 pane 绘制各自背景；
+   独立终端窗口也沿用原有的背景层。 */
+.theme-modern .workspace-panel.workspace-panel-terminal .terminal-body-layout.terminal-backdrop-stable,
+.theme-modern .main-panel-with-terminal .terminal-body-layout.terminal-backdrop-stable {
+  background-color: var(--terminal-background, var(--shell));
+  background-image: var(--terminal-texture-image, none);
+  background-size: var(--terminal-texture-size, auto);
+  background-repeat: no-repeat;
+  background-position: center;
+}
+.theme-modern .terminal-body-layout.terminal-backdrop-stable .terminal-main-shell,
+.theme-modern .terminal-body-layout.terminal-backdrop-stable .terminal-panel-body {
+  background-color: transparent;
+  background-image: none;
+}
+/* All terminal themes must give xterm's glyph measurements the same zero
+   spacing that its fixed-width mouse selection grid uses. */
+.xterm-container .xterm { letter-spacing: 0; }
 .theme-modern .terminal-panel-body .xterm-container .xterm,
 .theme-modern .terminal-pane-body .xterm-container .xterm {
   /* 2026-10-27 归零：原 padding 12px 16px 会在画布四周留一圈容器底色，
@@ -5687,8 +5736,18 @@ button.theme-modern.liveb,
       background-color:#243347，不置透明会与 ① 叠加成 0.51 双层变深。
    应用自有 decoration 全部 layer:"bottom"（terminal-decorations.ts），span 上该类
    只在选中时出现，覆盖不影响着色/搜索高亮。 */
-.xterm .xterm-selection div {
-  background-color: rgba(120, 170, 235, 0.3) !important;
+.xterm-container.slc-terminal-selection-active .xterm .xterm-selection div {
+  background-color: transparent !important;
+}
+.xterm .slc-terminal-selection {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.xterm .slc-terminal-selection div {
+  position: absolute;
+  background-color: color-mix(in srgb, color-mix(in srgb, var(--terminal-selection-color, #1e5a94) 45%, white) 82%, transparent);
 }
 .xterm .xterm-rows span.xterm-decoration-top {
   background-color: transparent !important;
@@ -7871,6 +7930,9 @@ button.theme-modern.liveb,
 /* S14-5：动效 .seg.lite / 动态背景 pill（原型 1170-1173） */
 .theme-modern .settings-exclusive .settings-pref-value .seg.lite {
   display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--r-s);
   overflow: hidden;
@@ -9284,7 +9346,6 @@ button.theme-modern.liveb,
   flex: 1;
   min-width: 0;
   font-size: 12.5px;
-  font-weight: 550;
   color: var(--ink);
 }
 

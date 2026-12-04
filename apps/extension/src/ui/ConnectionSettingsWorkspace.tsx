@@ -13,6 +13,8 @@ import { SecuritySettingsView } from "./SecuritySettingsView.js";
 import type { ToastState } from "./FeedbackOverlays.js";
 import type { MonoFontFamily, UiBackgroundLayer, UiDensity, UiFontFamily, UiMotionMode, UiThemePreset, UiToneMode, ThemePreset, TerminalColorScheme, TerminalColorSchemeId } from "./useUiTheme.js";
 import { monoFontFamilyValue } from "./useUiTheme.js";
+import type { AiSpriteStyle } from "./useUiTheme.js";
+import { AiSprite, type SpriteAction } from "./AiSprite.js";
 
 export type SettingsWorkspaceView = "connections" | "gateway" | "security" | "preferences" | "update";
 export type SettingsConnectionPane = "detail" | "form";
@@ -62,7 +64,7 @@ interface Props {
     checkLog: DesktopUpdateCheckLogEntry[];
     onCheck: () => void;
     onDownload: () => void;
-    onInstall: () => void;
+    onInstall: () => Promise<SlcDesktopUpdateState | void>;
     showToast: (type: ToastState["type"], message: string) => void;
   };
   preferenceSection: {
@@ -102,6 +104,8 @@ interface Props {
     terminalFontFamily: MonoFontFamily;
     onTerminalFontFamilyChange: (family: MonoFontFamily) => void;
     motionMode: UiMotionMode;
+    aiSpriteStyle: AiSpriteStyle;
+    onAiSpriteStyleChange: (style: AiSpriteStyle) => void;
     dynamicBackground: boolean;
     watermarkEnabled: boolean;
     watermarkTemplate: string;
@@ -585,6 +589,8 @@ export function WatermarkOverlay(props: WatermarkOverlayProps) {
 
 export function ConnectionSettingsWorkspace(props: Props) {
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [hoveredSpriteStyle, setHoveredSpriteStyle] = useState<AiSpriteStyle | null>(null);
+  const [spritePreviewAction, setSpritePreviewAction] = useState<SpriteAction | null>(null);
   const [listFilter, setListFilter] = useState("");
   const [pickedListId, setPickedListId] = useState("");
   const [detailPane, setDetailPane] = useState<SettingsConnectionPane | "import">("detail");
@@ -1943,6 +1949,31 @@ export function ConnectionSettingsWorkspace(props: Props) {
                       <button type="button" className={props.preferenceSection.uiDensity === "compact" ? "settings-tool-chip settings-tool-chip-active" : "settings-tool-chip"} onClick={() => props.preferenceSection.onUiDensityChange("compact")}>紧凑</button>
                       <button type="button" className={props.preferenceSection.uiDensity === "comfortable" ? "settings-tool-chip settings-tool-chip-active" : "settings-tool-chip"} onClick={() => props.preferenceSection.onUiDensityChange("comfortable")}>舒展</button>
                     </span>
+                  </span>
+                </div>
+                <div className="settings-pref-row settings-ai-sprite-row">
+                  <span className="settings-pref-label"><strong>AI 小精灵</strong><span>缩小终端 AI 后显示；选择款式后可逐项预览动作</span></span>
+                  <span className="settings-ai-sprite-options" role="radiogroup" aria-label="AI 小精灵样式">
+                    {([ ["fireball", "Fireball"], ["null-signal", "Null Signal"], ["bsod", "BSOD"] ] as [AiSpriteStyle, string][]).map(([style, label]) => (
+                      <button key={style} type="button" role="radio" aria-checked={props.preferenceSection.aiSpriteStyle === style}
+                        className={`settings-ai-sprite-option${props.preferenceSection.aiSpriteStyle === style ? " is-selected" : ""}`}
+                        onMouseEnter={() => setHoveredSpriteStyle(style)}
+                        onMouseLeave={() => setHoveredSpriteStyle(null)}
+                        onFocus={() => setHoveredSpriteStyle(style)}
+                        onBlur={() => setHoveredSpriteStyle(null)}
+                        onClick={() => props.preferenceSection.onAiSpriteStyleChange(style)}>
+                        <span className="settings-ai-sprite-stage"><AiSprite style={style} preview reduced={props.preferenceSection.motionMode === "reduced"} action={props.preferenceSection.aiSpriteStyle === style ? spritePreviewAction ?? undefined : undefined} hovered={hoveredSpriteStyle === style && spritePreviewAction === null} /></span>
+                        <span className="settings-ai-sprite-label">{label}</span>
+                      </button>
+                    ))}
+                  </span>
+                </div>
+                <div className="settings-pref-row settings-ai-sprite-actions-row">
+                  <span className="settings-pref-label"><strong>动作预览</strong><span>预览后选自动，恢复小精灵的日常动作</span></span>
+                  <span className="settings-ai-sprite-actions" role="group" aria-label="小精灵动作预览">
+                    {([[null, "自动"], ["idle", "待机"], ["run", "移动"], ["wave", "招手"], ["jump", "跳跃"], ["waiting", "等待"], ["review", "检查"]] as [SpriteAction | null, string][]).map(([action, label]) => (
+                      <button key={label} type="button" className={spritePreviewAction === action ? "is-selected" : ""} aria-pressed={spritePreviewAction === action} onClick={() => setSpritePreviewAction(action)}>{label}</button>
+                    ))}
                   </span>
                 </div>
                 {/* 2026-10-21 精简：原「动效」+「动态背景」两行合并为一行 ——

@@ -27,9 +27,10 @@ export interface SlcDesktopUpdateApi {
   getState(): Promise<SlcDesktopUpdateState>;
   check(): Promise<SlcDesktopUpdateState>;
   download(): Promise<SlcDesktopUpdateState>;
-  install(): void;
+  install(): Promise<SlcDesktopUpdateState>;
   /** 编辑更新源（立即热切换并持久化到本机；传空串恢复出厂内置地址） */
   setSource(url: string): Promise<SlcDesktopUpdateState>;
+  testSource(url: string): Promise<{ version: string }>;
   onUpdateState(cb: (s: SlcDesktopUpdateState) => void): () => void;
 }
 

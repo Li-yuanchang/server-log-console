@@ -1,0 +1,932 @@
+<!doctype html>
+<html lang='zh-CN'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'>
+<title>日志 · Server Log Console</title>
+<link rel='stylesheet' href='tokens.css'>
+<link rel='stylesheet' href='base.css'>
+<style>
+@layer features {
+  .lg-wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .lg-body { display: flex; flex: 1; min-height: 0; }
+  .lg-view { position: relative; flex: 1; min-width: 0; overflow: auto; background: var(--log-bg); font-family: var(--font-mono); font-size: var(--fs-mono); line-height: var(--lh-mono); }
+  .lg-row { display: flex; padding-right: var(--sp-3); white-space: pre; }
+  /* 行号宽度按位数自适应（--no-ch 由 renderView 写入），不再固定 64px；文字用 --log-meta 保证 ≥4.5:1 */
+  .lg-row .no { flex: none; width: calc(var(--no-ch, 4) * 1ch + var(--sp-3)); padding-right: var(--sp-2); text-align: right; color: var(--log-meta); background: var(--log-gutter-bg); border-right: 1px solid var(--line); user-select: none; }
+  .lg-row .tx { padding-left: var(--sp-2); color: var(--ink); }
+  .lg-row.warn { background: var(--log-row-warn); }
+  .lg-row.err { background: var(--log-row-err); }
+  .lg-row:hover { background: var(--surface-2); }
+  .lg-row mark { background: var(--log-hit); color: inherit; border-radius: 2px; }
+  .lg-row mark.cur { background: var(--log-hit-current); }
+  .lv-ERROR { color: var(--lv-error); font-weight: var(--fw-s); }
+  .lv-WARN { color: var(--lv-warn); }
+  .lv-INFO { color: var(--lv-info); }
+  .lv-DEBUG { color: var(--lv-debug); }
+  .lg-ruler { flex: none; width: 14px; position: relative; background: var(--surface); border-left: 1px solid var(--line); cursor: pointer; }
+  .lg-ruler i { position: absolute; left: 2px; right: 2px; height: 2px; border-radius: 1px; background: var(--warn); }
+  .lg-ruler i.err { background: var(--err); }
+  .lg-ruler i.hit { background: var(--accent); }
+  .lg-ruler .win { position: absolute; left: 0; right: 0; border: 1px solid var(--accent-line); background: var(--accent-soft); }
+  .lg-live { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ok); font-weight: var(--fw-s); font-size: var(--fs-xs); }
+  .lg-live::before { content: ''; width: 6px; height: 6px; border-radius: var(--r-full); background: currentColor; animation: lgPulse 1.2s infinite; }
+  @keyframes lgPulse { 50% { opacity: .3; } }
+  .lg-empty { display: grid; place-items: center; flex: 1; padding: var(--sp-8); color: var(--ink-3); text-align: center; }
+  .lg-search .field + .field { margin-top: var(--sp-2); }
+  .lg-wrap { position: relative; }
+  .lg-conn { position: absolute; inset: var(--h-tabs) 0 0 0; z-index: 2; display: flex; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(2px); }
+  .lg-hitnav { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-s); color: var(--ink-3); }
+  #q-custom[hidden], .lg-chips:empty { display: none; }
+  .lg-chips { margin-bottom: var(--sp-2); gap: var(--sp-1); }
+  #q-custom { margin-top: var(--sp-2); }
+  #q-custom .input { min-width: 0; padding: 0 var(--sp-1); font-size: var(--fs-s); }
+  .lg-saved .list-item { min-height: var(--h-ctl); font-size: var(--fs-s); }
+  .lg-saved .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lg-saved .icon-btn { opacity: 0; }
+  .lg-saved .list-item:hover .icon-btn, .lg-saved .icon-btn:focus-visible { opacity: 1; }
+  .lg-row.lg-flash { animation: lgFlash 1.6s var(--ease); }
+  @keyframes lgFlash { from { background: var(--accent-soft-2); } }
+  #lg-tools { display: inline-flex; align-items: center; gap: var(--sp-1); }
+  .tab .pin { color: var(--accent); display: inline-flex; }
+  .lg-body.no-errhi .lg-row.err, .lg-body.no-errhi .lg-row.warn { background: transparent; }
+  .lg-body.wrap .lg-row { white-space: pre-wrap; word-break: break-all; }
+  .lg-body.hits-only .lg-row:not(.hit) { display: none; }
+  .lg-body.wm { position: relative; }
+  .lg-body { position: relative; }
+  .lg-pill { position: absolute; left: 50%; bottom: var(--sp-4); transform: translateX(-50%); z-index: 3; border-radius: var(--r-full); box-shadow: var(--shadow-pop); }
+  .lg-ruler { touch-action: none; }
+  .lg-row.sel { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+  .lg-selbar { position: absolute; left: 50%; top: var(--sp-3); transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-l); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-pop); font-size: var(--fs-s); white-space: nowrap; }
+  .lg-ctxbox { font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 18px; overflow: auto; max-height: 56vh; padding: var(--sp-1) 0; }
+  .lg-ctxrow { display: flex; gap: var(--sp-2); padding: 0 var(--sp-2); white-space: pre; }
+  .lg-ctxrow .no { flex: none; min-width: 36px; text-align: right; color: var(--log-meta); }
+  .lg-ctxrow:not(.cur) { background: var(--log-ctx-bg); }
+  .lg-find { width: 220px; }
+  .lg-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lg-ctxrow.cur { background: var(--accent-soft); }
+  .lg-ai { color: var(--ink-2); }
+  .lg-ai ul { margin-top: var(--sp-1); padding-left: var(--sp-4); list-style: disc; display: grid; gap: var(--sp-1); }
+  .lg-ai.me { align-self: flex-end; max-width: 85%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-l); background: var(--accent-soft); color: var(--ink); }
+  .lg-cmd { display: grid; gap: var(--sp-1); padding: var(--sp-2); margin-bottom: var(--sp-2); }
+  .lg-cmd code { font-size: var(--fs-xs); word-break: break-all; color: var(--ink); background: var(--surface-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-s); }
+  .lg-start { display: grid; gap: var(--sp-3); justify-items: center; width: min(460px, 100%); }
+  .lg-start .glyph { width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--r-l); background: var(--surface-2); color: var(--ink-3); }
+  .lg-start h2 { font-size: var(--fs-xl); font-weight: var(--fw-s); color: var(--ink); }
+  .lg-recent { width: 100%; padding: var(--sp-1); text-align: left; }
+  .lg-recent .list-item { width: 100%; text-align: left; }
+  .lg-recent .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #lg-search { display: flex; flex-direction: column; gap: var(--sp-4); }
+  #lg-tabs:empty, #lg-toolbar:empty { display: none; }
+  @container app (max-width: 720px) {
+    #lg-toolbar { flex-wrap: wrap; height: auto; min-height: var(--h-toolbar); padding: var(--sp-1) var(--sp-2); row-gap: var(--sp-1); }
+    #lg-toolbar > .muted { display: none; }
+    #lg-toolbar .input-wrap { flex: 1 1 140px; }
+    .lg-selbar { left: var(--sp-2); right: var(--sp-2); transform: none; flex-wrap: wrap; white-space: normal; }
+    .lg-conn .notice { margin: var(--sp-3); }
+  }
+  .lg-body.wm::after { content: attr(data-wm); position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font-size: var(--fs-3xl); font-weight: var(--fw-s); color: color-mix(in srgb, var(--ink) 7%, transparent); transform: rotate(-18deg); }
+}
+</style>
+</head>
+<body>
+<script src='shell.js'></script>
+<script>
+(() => {
+  'use strict';
+  const { icon, esc, h, $, $$, toast } = SLC;
+  const KEY = (k) => 'slc2:' + k;
+  /* 跨页约定：读完即清，原始字符串 */
+  function takeKey(k) { const v = localStorage.getItem(KEY(k)); if (v != null) localStorage.removeItem(KEY(k)); return v; }
+  const params = new URLSearchParams(location.search);
+  const boot = {
+    file: params.get('file') || takeKey('openFile'),
+    live: takeKey('openLive') === '1',
+    prefill: takeKey('searchPrefill'),
+  };
+  if (params.has('file')) { params.delete('file'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '')); }
+  if (boot.file) localStorage.removeItem(KEY('openFile'));
+
+  const state = { tabs: [], activeTab: null, hits: [], hitIdx: -1, live: false };
+
+  const LG_PALETTE = [];
+  const ui = SLC.mount({
+    mode: 'logs',
+    title: '日志',
+    ctxTitle: '检索',
+    ctxIcon: 'search',
+    ctx: `<div class='lg-search' id='lg-search'></div>`,
+    stage: `<div class='lg-wrap'><div class='tabs' id='lg-tabs' role='tablist'></div><div class='toolbar' id='lg-toolbar'></div><div class='lg-body' id='lg-body'></div></div>`,
+    inspector: true,
+    inspectorTitle: '问 AI',
+    palette: LG_PALETTE,
+  });
+  const LG = { boot, state, ui };
+  window.LG = LG;
+  /* ── 段1：检索面板 ── */
+  const searchBox = $('#lg-search');
+  searchBox.innerHTML = `
+    <div class='ctx-section'><h3>${icon('folder', 'xs')}文件通配</h3>
+      <div class='input-wrap'><input id='q-glob' placeholder='/app/logs/*.log'></div></div>
+    <div class='ctx-section'><h3>${icon('search', 'xs')}关键字</h3>
+      <div class='row wrap lg-chips' id='q-chips'></div>
+      <div class='field'><div class='input-wrap'><input id='q-kw' placeholder='输入后回车添加，空输入回车即检索'></div></div>
+      <div class='field'><div class='seg block' data-seg id='q-mode'><button data-value='phrase' aria-pressed='true'>精确</button><button data-value='any'>任一</button><button data-value='all'>全部</button></div></div>
+      <div class='field'><div class='input-wrap'><input id='q-ex' placeholder='排除（可选）'></div></div>
+      <label class='list-item'><span class='grow'>正则表达式</span><span class='switch' role='switch' tabindex='0' aria-checked='false' aria-label='正则表达式' id='q-re'></span></label>
+      <label class='list-item'><span class='grow'>区分大小写</span><span class='switch' role='switch' tabindex='0' aria-checked='false' aria-label='区分大小写' id='q-case'></span></label></div>
+    <div class='ctx-section'><h3>${icon('clock', 'xs')}时间范围</h3>
+      <div class='seg block' data-seg id='q-range'><button data-value='15m'>15 分钟</button><button data-value='1h' aria-pressed='true'>1 小时</button><button data-value='today'>今天</button><button data-value='custom'>自定义</button></div>
+      <div class='row' id='q-custom' hidden><input class='input' type='datetime-local' id='q-from' aria-label='开始时间'><span class='faint'>→</span><input class='input' type='datetime-local' id='q-to' aria-label='结束时间'></div></div>
+    <div class='ctx-section'><h3>上下文行数</h3>
+      <div class='seg block' data-seg id='q-ctx'><button data-value='0'>0</button><button data-value='3' aria-pressed='true'>3</button><button data-value='10'>10</button></div></div>
+    <button class='btn primary block' id='q-run'>${icon('search', 's')}检索 ⏎</button>
+    <span class='reason' id='q-reason'></span>
+    <div class='ctx-section lg-saved'><h3>${icon('history', 'xs')}最近检索</h3><div id='q-recent'></div></div>
+    <div class='ctx-section lg-saved'><h3>${icon('star', 'xs')}常用</h3><div id='q-favs'></div></div>
+    <div class='ctx-section lg-saved'><h3>${icon('bookmark', 'xs')}书签</h3><div id='q-bms'></div></div>`;
+  const segVal = (id) => { const b = $(`#${id} > [aria-pressed='true']`); return b ? b.dataset.value : ''; };
+  const kwList = [];
+  function readQuery() {
+    const pending = $('#q-kw').value.trim();
+    const kws = kwList.concat(pending && !kwList.includes(pending) ? [pending] : []);
+    return { glob: $('#q-glob').value.trim(), kws, kw: kws.join(' '), mode: segVal('q-mode'), ex: $('#q-ex').value.trim(),
+      re: $('#q-re').getAttribute('aria-checked') === 'true', cs: $('#q-case').getAttribute('aria-checked') === 'true',
+      range: segVal('q-range'), from: $('#q-from').value, to: $('#q-to').value, ctx: +segVal('q-ctx') };
+  }
+  function validateQuery(q) {
+    if (!q.glob) return '请填写文件通配';
+    if (!q.kws.length) return '请填写至少一个关键字';
+    if (q.re) { for (const k of q.kws) { try { new RegExp(k); } catch (e) { return `正则「${k}」无效：${e.message}`; } } }
+    if (q.range === 'custom' && (!q.from || !q.to)) return '自定义时间需要填写开始和结束';
+    if (q.range === 'custom' && q.from >= q.to) return '开始时间必须早于结束时间';
+    return '';
+  }
+  function syncRun() { const r = validateQuery(readQuery()); const b = $('#q-run'); b.setAttribute('aria-disabled', String(!!r)); if (r) b.dataset.reason = r; else delete b.dataset.reason; $('#q-reason').textContent = r; }
+  searchBox.addEventListener('input', syncRun);
+  searchBox.addEventListener('switch-change', syncRun);
+  $('#q-kw').addEventListener('keydown', (e) => {
+    /* 中文输入法选词时的回车 / 退格交给输入法，不当成添加关键字或检索 */
+    if (e.isComposing || e.keyCode === 229) return;
+    const v = e.target.value.trim();
+    if (e.key === 'Enter') { e.preventDefault(); if (v && !(e.metaKey || e.ctrlKey)) { addKw(v); e.target.value = ''; } else $('#q-run').click(); }
+    else if (e.key === 'Backspace' && !e.target.value && kwList.length) { kwList.pop(); renderChips(); syncRun(); }
+  });
+  $('#q-run').addEventListener('click', () => { const q = readQuery(); if (!validateQuery(q) && LG.runSearch) LG.runSearch(q); });
+  if (boot.prefill) { $('#q-glob').value = boot.prefill; setTimeout(() => $('#q-kw').focus()); }
+  syncRun();
+  LG.readQuery = readQuery;
+  /* ── 段10：关键字 chip / 自定义时间 / 最近·常用·书签 ── */
+  function renderChips() { $('#q-chips').innerHTML = kwList.map((k, i) => `<span class='chip accent mono'>${esc(k)}<button class='x' data-kw='${i}' aria-label='移除 ${esc(k)}'>${icon('x', 'xs')}</button></span>`).join(''); }
+  function addKw(v) { if (!kwList.includes(v)) kwList.push(v); renderChips(); syncRun(); }
+  function setSeg(id, v) { $$(`#${id} > button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === String(v)))); }
+  const LS = {
+    get(k) { try { return JSON.parse(localStorage.getItem('slc2:logs-' + k) || '[]'); } catch (e) { return []; } },
+    set(k, v) { try { localStorage.setItem('slc2:logs-' + k, JSON.stringify(v)); } catch (e) { /* 隐私模式忽略 */ } },
+  };
+  const MODE_TXT = { phrase: '精确', any: '任一', all: '全部' };
+  const RANGE_TXT = { '15m': '最近 15 分钟', '1h': '最近 1 小时', today: '今天', custom: '自定义' };
+  const qLabel = (q) => `「${(q.kws || [q.kw]).join(' · ')}」${q.glob}`;
+  const qSub = (q) => `${MODE_TXT[q.mode] || '精确'} · ${RANGE_TXT[q.range] || q.range}${q.ex ? ' · 排除 ' + q.ex : ''}`;
+  const qKey = (q) => JSON.stringify([q.glob, q.kws, q.mode, q.ex, q.re, q.cs, q.range, q.from, q.to, q.ctx]);
+  function fillQuery(q) {
+    $('#q-glob').value = q.glob || ''; kwList.splice(0, kwList.length, ...(q.kws || [])); $('#q-kw').value = ''; $('#q-ex').value = q.ex || '';
+    setSeg('q-mode', q.mode || 'phrase'); setSeg('q-range', q.range || '1h'); setSeg('q-ctx', q.ctx == null ? 3 : q.ctx);
+    $('#q-custom').hidden = q.range !== 'custom'; $('#q-from').value = q.from || ''; $('#q-to').value = q.to || '';
+    $('#q-re').setAttribute('aria-checked', String(!!q.re)); $('#q-case').setAttribute('aria-checked', String(!!q.cs));
+    renderChips(); syncRun(); toast('已回填检索条件', 'info');
+  }
+  function pushRecent(q) { const k = qKey(q); const list = LS.get('recent').filter((x) => qKey(x) !== k); list.unshift(q); LS.set('recent', list.slice(0, 10)); renderSaved(); }
+  function addBookmark(file, ln, text) {
+    const list = LS.get('bms');
+    if (list.some((b) => b.file === file && b.ln === ln)) { toast('该行已在书签中', 'info'); return; }
+    list.unshift({ file, ln, text: String(text || '').slice(0, 120) }); LS.set('bms', list.slice(0, 50)); renderSaved(); toast(`已加书签：第 ${ln + 1} 行`, 'ok');
+  }
+  function renderSaved() {
+    const recent = LS.get('recent'); const favs = LS.get('favs'); const bms = LS.get('bms');
+    const qItem = (q, i, kind) => `<div class='list-item' data-fill='${kind}' data-i='${i}' title='${esc(qSub(q))}'>${icon(kind === 'favs' ? 'star' : 'history', 'xs')}<span class='grow ell'>${esc(qLabel(q))}</span>`
+      + (kind === 'recent' ? `<button class='icon-btn s' data-fav='${i}' aria-label='收藏为常用' title='收藏为常用'>${icon('star', 'xs')}</button>` : `<button class='icon-btn s' data-unfav='${i}' aria-label='取消收藏' title='取消收藏'>${icon('x', 'xs')}</button>`) + `</div>`;
+    $('#q-recent').innerHTML = recent.map((q, i) => qItem(q, i, 'recent')).join('') || `<p class='hint'>检索后自动记录最近 10 条</p>`;
+    $('#q-favs').innerHTML = favs.map((q, i) => qItem(q, i, 'favs')).join('') || `<p class='hint'>在最近检索上点 ★ 收藏</p>`;
+    $('#q-bms').innerHTML = bms.map((b, i) => `<div class='list-item' data-bm='${i}' title='${esc(b.text)}'>${icon('bookmark', 'xs')}<span class='grow ell mono'>${esc(b.file.split('/').pop())}:${b.ln + 1}</span><button class='icon-btn s' data-unbm='${i}' aria-label='删除书签' title='删除书签'>${icon('x', 'xs')}</button></div>`).join('') || `<p class='hint'>在日志行右键「加书签」</p>`;
+  }
+  searchBox.addEventListener('click', (e) => {
+    const chipX = e.target.closest('[data-kw]'); if (chipX) { kwList.splice(+chipX.dataset.kw, 1); renderChips(); syncRun(); return; }
+    const lbl = e.target.closest('label.list-item'); if (lbl && !e.target.closest('.switch')) { const sw = $('.switch', lbl); if (sw) sw.click(); return; }
+    const fav = e.target.closest('[data-fav]');
+    if (fav) { const q = LS.get('recent')[+fav.dataset.fav]; const favs = LS.get('favs'); if (q && !favs.some((x) => qKey(x) === qKey(q))) { favs.unshift(q); LS.set('favs', favs); toast('已收藏为常用', 'ok'); } else toast('已在常用中', 'info'); renderSaved(); return; }
+    const unfav = e.target.closest('[data-unfav]'); if (unfav) { const favs = LS.get('favs'); favs.splice(+unfav.dataset.unfav, 1); LS.set('favs', favs); renderSaved(); return; }
+    const unbm = e.target.closest('[data-unbm]'); if (unbm) { const bms = LS.get('bms'); bms.splice(+unbm.dataset.unbm, 1); LS.set('bms', bms); renderSaved(); return; }
+    const fill = e.target.closest('[data-fill]'); if (fill) { const q = LS.get(fill.dataset.fill)[+fill.dataset.i]; if (q) fillQuery(q); return; }
+    const bm = e.target.closest('[data-bm]');
+    if (bm) { const b = LS.get('bms')[+bm.dataset.bm]; if (!b) return; openFile(b.file); setTimeout(() => { const row = $(`#lg-view [data-ln='${b.ln}']`); if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('lg-flash'); } }); }
+  });
+  searchBox.addEventListener('seg-change', (e) => {
+    if (e.target.id === 'q-range') {
+      $('#q-custom').hidden = e.detail.value !== 'custom';
+      if (e.detail.value === 'custom' && !$('#q-from').value) { const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000); $('#q-to').value = now.toISOString().slice(0, 16); $('#q-from').value = new Date(now.getTime() - 3600000).toISOString().slice(0, 16); }
+    }
+    syncRun();
+  });
+  $('#q-run').addEventListener('click', () => { const q = readQuery(); if (validateQuery(q)) return; const p = $('#q-kw').value.trim(); if (p) { addKw(p); $('#q-kw').value = ''; } pushRecent(q); });
+  renderChips(); renderSaved();
+  Object.assign(LG, { kwList, addKw, fillQuery, pushRecent, addBookmark, renderSaved, qLabel, qSub, LS });
+  /* ── 段2：页签管理 ── */
+  const tabsEl = $('#lg-tabs');
+  let tabSeq = 0;
+  function openTab(t) {
+    const exist = state.tabs.find((x) => x.kind === t.kind && x.key === t.key);
+    if (exist) { activateTab(exist.id); return exist; }
+    t.id = 'tab' + (++tabSeq);
+    state.tabs.push(t);
+    activateTab(t.id);
+    return t;
+  }
+  function openFile(path, opt) { return openTab(Object.assign({ kind: 'file', key: path, title: path.split('/').pop(), path, icon: 'fileText' }, opt || {})); }
+  function activateTab(id) {
+    state.activeTab = id; state.hits = []; state.hitIdx = -1;
+    renderTabs();
+    if (LG.renderView) LG.renderView();
+  }
+  function closeTab(id) {
+    const i = state.tabs.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    const [t] = state.tabs.splice(i, 1);
+    if (t.onClose) t.onClose();
+    if (state.activeTab === id) { const n = state.tabs[i] || state.tabs[i - 1]; state.activeTab = n ? n.id : null; }
+    renderTabs();
+    if (LG.renderView) LG.renderView();
+  }
+  const curTab = () => state.tabs.find((x) => x.id === state.activeTab) || null;
+  function renderTabs() {
+    tabsEl.innerHTML = state.tabs.map((t) => `<div class='tab' role='tab' data-tid='${t.id}' aria-selected='${t.id === state.activeTab}' title='${esc(t.path || t.title)}'>${icon(t.icon || 'fileText', 's')}<span class='label'>${esc(t.title)}</span>${t.live ? `<span class='lg-live'>LIVE</span>` : ''}<button class='close' data-close aria-label='关闭页签'>${icon('x', 'xs')}</button></div>`).join('');
+  }
+  tabsEl.addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-tid]'); if (!tab) return;
+    if (e.target.closest('[data-close]')) closeTab(tab.dataset.tid); else activateTab(tab.dataset.tid);
+  });
+  tabsEl.addEventListener('auxclick', (e) => { const tab = e.target.closest('[data-tid]'); if (tab && e.button === 1) closeTab(tab.dataset.tid); });
+  Object.assign(LG, { openTab, openFile, activateTab, closeTab, curTab, renderTabs });
+  /* ── 段3：日志视图与命中导航 ── */
+  const LVS = ['INFO', 'INFO', 'INFO', 'DEBUG', 'WARN', 'INFO', 'ERROR'];
+  const MSGS = ['request handled in 12ms', 'cache hit user:1024', 'upstream timeout after 3000ms', 'db pool size=20 active=7', 'retrying connection to redis', 'HealthCheck ok', 'NullPointerException at OrderService.java:88'];
+  function demoLines(n, seed) {
+    const out = []; let s = seed || 7;
+    for (let i = 0; i < n; i++) { s = (s * 9301 + 49297) % 233280; const k = s % LVS.length; const t = new Date(Date.now() - (n - i) * 1500); out.push(`${t.toISOString().replace('T', ' ').slice(0, 23)} [${LVS[k]}] ${MSGS[(k + i) % MSGS.length]}`); }
+    return out;
+  }
+  const bodyEl = $('#lg-body');
+  const tbEl = $('#lg-toolbar');
+  function ensureLines(t) { if (!t.lines) t.lines = demoLines(t.kind === 'file' ? 400 : 0, t.path ? t.path.length : 3); return t.lines; }
+  function hitRe(t) { const q = t.find; if (!q) return null; try { return new RegExp(t.findRe ? q : q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'); } catch (e) { return null; } }
+  function computeHits(t) { state.hits = []; const re = hitRe(t); if (!re) return; ensureLines(t).forEach((l, i) => { re.lastIndex = 0; if (re.test(l)) state.hits.push(i); }); if (state.hitIdx >= state.hits.length) state.hitIdx = state.hits.length - 1; }
+  function rowHtml(l, i, re, cur) {
+    const lv = (l.match(/\[(ERROR|WARN|INFO|DEBUG)\]/) || [])[1];
+    let tx = esc(l);
+    if (re) tx = tx.replace(re, (m) => `<mark${cur ? " class='cur'" : ''}>${m}</mark>`);
+    if (lv) tx = tx.replace(`[${lv}]`, `[<span class='lv-${lv}'>${lv}</span>]`);
+    return `<div class='lg-row${lv === 'ERROR' ? ' err' : lv === 'WARN' ? ' warn' : ''}' data-ln='${i}'><span class='no'>${i + 1}</span><span class='tx'>${tx}</span></div>`;
+  }
+  const countTxt = (t) => (state.hits.length ? `${state.hitIdx + 1}/${state.hits.length}` : t.find ? '0 条' : '');
+  function renderToolbar(t) {
+    if (!t) { tbEl.innerHTML = ''; return; }
+    /* 页内查找输入中：只更新计数，不重建输入框（保持光标与输入法状态） */
+    const fq = $('#f-q');
+    if (state.keepFind && fq && document.activeElement === fq) { const c = $('#f-count'); if (c) c.textContent = countTxt(t); return; }
+    tbEl.innerHTML = `<span class='muted lg-path grow' title='${esc(t.path || t.title)}'>${esc(t.path || t.title)}</span>
+      <div class='input-wrap lg-find'>${icon('search', 'xs')}<input id='f-q' placeholder='页内查找' aria-label='页内查找' value='${esc(t.find || '')}'></div>
+      <span class='lg-hitnav'><button class='icon-btn s' data-act='hit-prev' aria-label='上一条' title='上一条 Shift+F3'>${icon('arrowUp', 's')}</button><span id='f-count' aria-live='polite'>${countTxt(t)}</span><button class='icon-btn s' data-act='hit-next' aria-label='下一条' title='下一条 F3'>${icon('chevronDown', 's')}</button></span>
+      <span id='lg-tools'></span>`;
+    if (LG.extraTools) LG.extraTools(t, $('#lg-tools'));
+  }
+  function renderView() {
+    const t = curTab();
+    if (!t) { renderToolbar(null); bodyEl.innerHTML = LG.emptyHtml ? LG.emptyHtml() : `<div class='lg-empty'>未打开文件</div>`; return; }
+    renderToolbar(t);
+    if (t.error && LG.errorHtml) { bodyEl.innerHTML = LG.errorHtml(t); return; }
+    const lines = ensureLines(t); const re = hitRe(t); const curLn = state.hits[state.hitIdx];
+    bodyEl.style.setProperty('--no-ch', String(Math.max(3, String(lines.length).length)));
+    bodyEl.innerHTML = `<div class='lg-view' id='lg-view'>${lines.map((l, i) => rowHtml(l, i, re, i === curLn)).join('')}</div><div class='lg-ruler' id='lg-ruler'></div>`;
+    if (LG.renderRuler) LG.renderRuler(t);
+    if (t.live && LG.onLiveRender) LG.onLiveRender(t);
+  }
+  function gotoHit(d) {
+    const t = curTab(); if (!t || !state.hits.length) { if (t && t.find) toast('没有命中', 'warn'); return; }
+    state.hitIdx = (state.hitIdx + d + state.hits.length) % state.hits.length;
+    renderView();
+    const row = $(`#lg-view [data-ln='${state.hits[state.hitIdx]}']`); if (row) row.scrollIntoView({ block: 'center' });
+  }
+  /* 页内查找：组合态（拼音未上屏）不筛选；compositionend 后再筛选；只重绘日志区，输入框节点保留 */
+  function applyFind(inp) {
+    const t = curTab(); if (!t) return;
+    t.find = inp.value; computeHits(t); state.hitIdx = state.hits.length ? 0 : -1;
+    state.keepFind = true;
+    try { renderView(); } finally { state.keepFind = false; }
+  }
+  tbEl.addEventListener('input', (e) => { if (e.target.id !== 'f-q' || e.isComposing) return; applyFind(e.target); });
+  tbEl.addEventListener('compositionend', (e) => { if (e.target.id === 'f-q') applyFind(e.target); });
+  tbEl.addEventListener('keydown', (e) => { if (e.target.id === 'f-q' && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); gotoHit(e.shiftKey ? -1 : 1); } });
+  tbEl.addEventListener('click', (e) => { const a = e.target.closest('[data-act]'); if (!a) return; if (a.dataset.act === 'hit-prev') gotoHit(-1); else if (a.dataset.act === 'hit-next') gotoHit(1); else if (LG.onToolAct) LG.onToolAct(a.dataset.act, a); });
+  /* F3 只在当前日志确实可导航（有命中、且没有浮层/弹窗在上面）时拦截，否则交还浏览器 */
+  document.addEventListener('keydown', (e) => { if (e.key === 'F3') { if (SLC.topLayer() || !curTab() || !state.hits.length) return; e.preventDefault(); gotoHit(e.shiftKey ? -1 : 1); } else if (SLC.topLayer()) return; else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f' && curTab()) { e.preventDefault(); const q = $('#f-q'); if (q) { q.focus(); q.select(); } } });
+  Object.assign(LG, { demoLines, ensureLines, computeHits, renderView, gotoHit, rowHtml, hitRe });
+  /* ── 段4：位置刻度条 ── */
+  LG.renderRuler = (t) => {
+    const r = $('#lg-ruler'); const v = $('#lg-view'); if (!r || !v) return;
+    const lines = ensureLines(t); const n = Math.max(1, lines.length); const hs = new Set(state.hits);
+    let html = '';
+    lines.forEach((l, i) => { const c = hs.has(i) ? 'hit' : /\[ERROR\]/.test(l) ? 'err' : /\[WARN\]/.test(l) ? '' : null; if (c !== null) html += `<i class='${c}' style='top:${(i / n * 100).toFixed(2)}%'></i>`; });
+    r.innerHTML = html + `<div class='win' id='lg-win'></div>`;
+    const sync = () => { const w = $('#lg-win'); if (!w) return; const sh = v.scrollHeight || 1; w.style.top = (v.scrollTop / sh * 100) + '%'; w.style.height = Math.max(2, v.clientHeight / sh * 100) + '%'; };
+    v.addEventListener('scroll', sync); sync();
+    r.addEventListener('click', (e) => { const b = r.getBoundingClientRect(); v.scrollTop = (e.clientY - b.top) / b.height * v.scrollHeight - v.clientHeight / 2; });
+  };
+  /* ── 段5：LIVE ── */
+  function startLive(t) {
+    stopLive(t); t.live = true; t.follow = t.follow !== false; t.paused = false; t.conn = 'ok';
+    t.timer = setInterval(() => {
+      if (t.paused || t.conn !== 'ok') return;
+      if (Math.random() < 0.02) { t.conn = 'retry'; toast('LIVE 连接中断，3 秒后自动重连', 'warn'); setTimeout(() => { if (t.live) { t.conn = 'ok'; toast('LIVE 已重连', 'ok'); renderToolbar(t); } }, 3000); renderToolbar(t); return; }
+      ensureLines(t).push(...demoLines(1 + (Math.random() * 3 | 0), Date.now() % 997));
+      if (t.lines.length > 5000) t.lines.splice(0, t.lines.length - 5000);
+      if (t.id === state.activeTab) { const v = $('#lg-view'); const keep = v ? v.scrollTop : 0; computeHits(t); renderView(); const nv = $('#lg-view'); if (nv && !t.follow) nv.scrollTop = keep; }
+    }, 1000);
+    t.onClose = () => stopLive(t);
+    renderTabs(); if (t.id === state.activeTab) renderView();
+  }
+  function stopLive(t) { if (t.timer) clearInterval(t.timer); t.timer = null; t.live = false; renderTabs(); }
+  LG.onLiveRender = (t) => { const v = $('#lg-view'); if (v && t.follow) v.scrollTop = v.scrollHeight; if (v) v.addEventListener('wheel', (e) => { if (e.deltaY < 0 && t.follow) { t.follow = false; renderToolbar(t); } }, { passive: true }); };
+  LG.extraTools = (t, el) => {
+    if (t.kind !== 'file') return;
+    el.innerHTML = t.live
+      ? `<span class='lg-live' ${t.conn !== 'ok' ? "style='color:var(--warn)'" : ''}>${t.conn !== 'ok' ? '重连中' : t.paused ? '已暂停' : 'LIVE'}</span>
+         <button class='btn ghost s' data-act='live-pause'>${icon(t.paused ? 'play' : 'square', 's')}${t.paused ? '继续' : '暂停'}</button>
+         <button class='btn ghost s' data-act='live-follow' aria-pressed='${t.follow}'>${icon('arrowDown', 's')}${t.follow ? '跟随中' : '回到底部'}</button>
+         <button class='btn ghost s' data-act='live-dl'>${icon('download', 's')}下载片段</button>
+         <button class='btn s' data-act='live-stop'>停止</button>`
+      : `<button class='btn s' data-act='live-start'>${icon('activity', 's')}LIVE</button>`;
+  };
+  LG.onToolAct = (act, el) => {
+    const t = curTab(); if (!t) return;
+    if (act === 'live-start') startLive(t);
+    else if (act === 'live-stop') { stopLive(t); renderView(); }
+    else if (act === 'live-pause') { t.paused = !t.paused; renderToolbar(t); }
+    else if (act === 'live-follow') { t.follow = true; renderView(); }
+    else if (act === 'live-dl') { const b = new Blob([ensureLines(t).join('\n')], { type: 'text/plain' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = (t.title || 'live') + '.txt'; a.click(); }
+    else if (LG.onToolAct2) LG.onToolAct2(act, el, t);
+  };
+  Object.assign(LG, { startLive, stopLive, renderToolbar });
+  /* ── 段6：检索任务 ── */
+  LG.runSearch = (q) => {
+    const task = SLC.addTask({ kind: 'search', title: `「${q.kw}」· ${q.glob}`, sub: '检索中…', running: true, progress: 0, rate: 25 });
+    setTimeout(() => {
+      const kws = q.kw.split(/\s+/).filter(Boolean);
+      let re; try { re = new RegExp(q.re ? q.kw : kws.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), q.cs ? '' : 'i'); } catch (e) { re = /$^/; }
+      const ex = q.ex ? new RegExp(q.ex.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : null;
+      const src = demoLines(800, q.glob.length);
+      const out = []; src.forEach((l, i) => { if (re.test(l) && !(ex && ex.test(l))) { for (let j = Math.max(0, i - q.ctx); j <= Math.min(src.length - 1, i + q.ctx); j++) out.push(src[j]); if (q.ctx) out.push('--'); } });
+      SLC.updateTask(task.id, { running: false, ok: true, progress: 100, sub: `${out.length} 行` });
+      const t = openTab({ kind: 'result', key: JSON.stringify(q) + Date.now(), title: `结果：${q.kw}`, path: `${q.glob} · ${q.range}`, icon: 'search', lines: out, query: q });
+      t.find = kws[0] || ''; computeHits(t); state.hitIdx = state.hits.length ? 0 : -1; renderView();
+      if (!out.length) toast('没有匹配结果，可放宽时间范围或关键字', 'info');
+    }, 900);
+  };
+  const _extra = LG.extraTools;
+  LG.extraTools = (t, el) => {
+    if (t.kind !== 'result') { _extra(t, el); return; }
+    el.innerHTML = `<div class='input-wrap' style='width:200px' title='在当前结果中再筛选，回车生成新页签'>${icon('filter', 'xs')}<input data-refine placeholder='结果内再筛选 ⏎' aria-label='在结果中再筛选'></div><button class='btn ghost s' data-act='live-dl'>${icon('download', 's')}下载</button>`;
+    const inp = el.querySelector('[data-refine]');
+    inp.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') { if (inp.value) { e.stopPropagation(); inp.value = ''; } else inp.blur(); return; }
+      if (e.key !== 'Enter') return;
+      e.preventDefault(); e.stopPropagation();
+      const kw = inp.value.trim();
+      if (!kw) { toast('请输入要筛选的关键字', 'warn'); return; }
+      const lines = t.lines.filter((l) => l.toLowerCase().includes(kw.toLowerCase()));
+      if (!lines.length) { toast(`当前结果中没有包含「${kw}」的行`, 'info'); return; }
+      openTab({ kind: 'result', key: t.key + '|' + kw, title: `${t.title} › ${kw}`, path: t.path, icon: 'filter', lines, query: t.query });
+    });
+  };
+  LG.onToolAct2 = () => {};
+  /* ── 段7：问 AI 与行菜单 ── */
+  bodyEl.addEventListener('contextmenu', (e) => {
+    const row = e.target.closest('.lg-row'); if (!row) return; e.preventDefault();
+    const t = curTab(); const ln = +row.dataset.ln; const text = t.lines[ln];
+    SLC.menu(row, [
+      { header: true, label: `第 ${ln + 1} 行` },
+      { icon: 'copy', label: '复制本行', run: () => SLC.copy(text) },
+      { icon: 'sparkles', label: '问 AI：解释这一行', run: () => askAI(t, ln) },
+      { icon: 'search', label: '以选中内容检索', run: () => { const s = (getSelection().toString() || text).trim().slice(0, 80); $('#q-kw').value = s; if (t.kind === 'file' && !$('#q-glob').value) $('#q-glob').value = t.path; syncRun(); $('#q-kw').focus(); } },
+      t.kind === 'result' && t.query ? { icon: 'fileText', label: '回到原日志', run: () => openFile(t.query.glob.replace(/\*.*$/, 'app.log')) } : { icon: 'fileText', label: '定位到切片偏移', disabled: true, reason: '演示数据无字节偏移' },
+    ]);
+    const m = $$('.menu').pop(); if (m) { m.style.left = e.clientX + 'px'; m.style.top = e.clientY + 'px'; }
+  });
+  function askAI(t, ln) {
+    const ctx = t.lines.slice(Math.max(0, ln - 3), ln + 4).join('\n');
+    const html = `<div class='ctx-section'><h3>上下文（第 ${Math.max(1, ln - 2)}–${Math.min(t.lines.length, ln + 4)} 行）</h3><pre class='card' style='padding:var(--sp-2);font-family:var(--font-mono);font-size:var(--fs-xs);white-space:pre-wrap'>${esc(ctx)}</pre></div><div class='notice info'>${/ERROR|Exception/.test(t.lines[ln]) ? '该行为异常，建议检查 OrderService.java:88 附近的空值处理，并检索同一 traceId 的前后请求。' : '该行为常规日志，未见异常信号。'}</div>`;
+    SLC.inspector.open({ title: '问 AI', icon: 'sparkles', key: 'ask-line', html });
+  }
+  LG.askAI = askAI;
+  /* ── 段8：空态与错误卡 ── */
+  LG.emptyHtml = () => `<div class='lg-empty'><div><div style='font-size:var(--fs-l);color:var(--ink-2);margin-bottom:var(--sp-2)'>${icon('fileText')} 还没有打开日志</div><div style='margin-bottom:var(--sp-4)'>可以从「文件」页选一个日志，也可以在左侧填写通配后直接检索</div><div style='display:flex;gap:var(--sp-2);justify-content:center'><a class='btn' href='files.html'>${icon('folder', 's')}浏览文件</a><button class='btn primary' data-act='empty-demo'>打开示例 app.log</button></div><div class='reason' style='margin-top:var(--sp-3)'><span class='kbd'>${SLC.MOD}K</span> 命令面板 · <span class='kbd'>F3</span> 下一条命中</div></div></div>`;
+  LG.errorHtml = (t) => `<div class='lg-empty'><div class='notice err' style='max-width:520px;text-align:left'>${icon('alert')}<div><b>无法读取 ${esc(t.path)}</b><div class='muted' style='margin:var(--sp-1) 0 var(--sp-3)'>${esc(t.error)}</div><button class='btn s' data-act='err-retry'>重试</button> <a class='btn ghost s' href='files.html'>换一个文件</a></div></div></div>`;
+  bodyEl.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-act]'); if (!a) return;
+    if (a.dataset.act === 'empty-demo') openFile('/app/logs/app.log');
+    else if (a.dataset.act === 'err-retry') { const t = curTab(); t.error = ''; renderView(); }
+  });
+  /* ── 段9：会话独立状态 / 连接错误卡 / LIVE 登记任务中心 ── */
+  const BAD = ['hold', 'err'];
+  const perSession = {};
+  let curSid = (SLC.active() || {}).id;
+  let connKey = '';
+  function connCardHtml(s) {
+    const hold = s.state === 'hold';
+    return `<div class='lg-empty'><div class='notice ${hold ? 'warn' : 'err'}' style='max-width:560px;text-align:left'>${icon('alert')}<div class='grow'>`
+      + `<b>${hold ? '连接中断，会话保留中' : '连接已断开'}</b>`
+      + `<div class='mono' style='margin:var(--sp-1) 0'>${esc(s.user)}@${esc(s.host)}:${s.port} <span class='faint'>via ${esc(s.via)}</span></div>`
+      + `<div class='muted' id='lg-hold'>${hold ? `堡垒机通道无响应，会话将在 <b class='num'>${s.hold}</b> 秒后释放；在此之前重连可恢复页签、检索条件和 LIVE。` : '会话已释放（网络超时或堡垒机断开）。重连后页签保留，LIVE 需要重新开启。'}</div>`
+      + `<div class='row wrap' style='margin-top:var(--sp-3)'><button class='btn primary s' data-act='conn-retry'>${icon('refresh', 's')}${hold ? '立即重连' : '重新连接'}</button><button class='btn s' data-act='conn-cred'>${icon('key', 's')}编辑凭证</button><button class='btn ghost s' data-act='conn-copy'>${icon('copy', 's')}复制 ssh 命令</button></div>`
+      + `</div></div></div>`;
+  }
+  function syncConn() {
+    const s = SLC.active();
+    const bad = s && BAD.includes(s.state) ? s : null;
+    const key = bad ? bad.id + ':' + bad.state : '';
+    if (key === connKey) return;
+    connKey = key;
+    let ov = $('#lg-conn');
+    if (!bad) { if (ov) ov.remove(); return; }
+    if (!ov) {
+      ov = h(`<div class='lg-conn' id='lg-conn' role='alert'></div>`);
+      ov.addEventListener('click', (e) => {
+        const a = e.target.closest('[data-act]'); const cur = SLC.active(); if (!a || !cur) return;
+        if (a.dataset.act === 'conn-retry') SLC.reconnect(cur);
+        else if (a.dataset.act === 'conn-cred') SLC.credDrawer(cur);
+        else if (a.dataset.act === 'conn-copy') SLC.copy(`ssh ${cur.user}@${cur.host} -p ${cur.port}`);
+      });
+      $('.lg-wrap').append(ov);
+    }
+    ov.innerHTML = connCardHtml(bad);
+  }
+  document.addEventListener('slc:session', (e) => {
+    const s = e.detail;
+    if (s && s.id !== curSid) {
+      perSession[curSid] = { tabs: state.tabs, activeTab: state.activeTab };
+      const next = perSession[s.id] || { tabs: [], activeTab: null };
+      state.tabs = next.tabs; state.activeTab = next.activeTab; state.hits = []; state.hitIdx = -1;
+      curSid = s.id;
+      const t = curTab(); if (t) computeHits(t);
+      renderTabs(); renderView();
+    }
+    syncConn();
+  });
+  document.addEventListener('slc:tick', (e) => {
+    const list = (e.detail && e.detail.sessions) || [];
+    const s = list.find((x) => x.id === curSid);
+    if (!s) return;
+    if (s.state === 'hold') { const b = $('#lg-hold b'); if (b) b.textContent = s.hold; }
+    if ((BAD.includes(s.state) ? curSid + ':' + s.state : '') !== connKey) syncConn();
+  });
+  const _startLive = startLive;
+  const _stopLive = stopLive;
+  startLive = function (t) {
+    _startLive(t);
+    const s = SLC.active();
+    const task = SLC.addTask({ kind: 'live', title: `LIVE tail -F ${t.path || t.title}`, session: s ? s.name : '', progress: null, sub: '跟随中', running: true, href: 'logs.html',
+      onStop: () => { t.taskId = null; _stopLive(t); if (t.id === state.activeTab) renderView(); } });
+    t.taskId = task.id;
+  };
+  stopLive = function (t) {
+    _stopLive(t);
+    if (t.taskId) { const id = t.taskId; t.taskId = null; SLC.updateTask(id, { running: false, ok: true, sub: '已停止跟随' }); }
+  };
+  Object.assign(LG, { startLive, stopLive, syncConn, perSession });
+  syncConn();
+  /* ── 段11：页签上限与固定 / 视图开关 / ⋯ 菜单 ── */
+  const MAX_TABS = 8;
+  const archived = [];
+  function archiveTab(v) {
+    const snap = Object.assign({}, v);
+    const wasLive = v.live;
+    closeTab(v.id);
+    ['id', 'timer', 'onClose', 'taskId'].forEach((k) => delete snap[k]);
+    snap.live = false; snap.wasLive = wasLive;
+    archived.unshift(snap); if (archived.length > 20) archived.pop();
+    toast(`页签已达 ${MAX_TABS} 个，已归档「${v.title}」`, 'info', { action: { label: '恢复', run: () => restoreTab(snap) } });
+  }
+  function restoreTab(snap) {
+    const i = archived.indexOf(snap); if (i >= 0) archived.splice(i, 1);
+    const t = openTab(Object.assign({}, snap));
+    if (snap.wasLive && t) startLive(t);
+  }
+  const _openTab = openTab;
+  openTab = function (t) {
+    const exist = state.tabs.find((x) => x.kind === t.kind && x.key === t.key);
+    if (!exist && state.tabs.length >= MAX_TABS) {
+      const victim = state.tabs.find((x) => !x.pinned) || state.tabs[0];
+      if (victim.pinned) toast('页签均已固定，将归档最早的固定页签', 'warn');
+      archiveTab(victim);
+    }
+    return _openTab(t);
+  };
+  const _renderTabs = renderTabs;
+  renderTabs = function () {
+    _renderTabs();
+    state.tabs.forEach((t) => {
+      if (!t.pinned) return;
+      const el = $(`[data-tid='${t.id}']`, tabsEl); if (!el) return;
+      const c = $('[data-close]', el); if (c) c.remove();
+      el.insertAdjacentHTML('afterbegin', `<span class='pin' title='已固定'>${icon('pin', 'xs')}</span>`);
+    });
+    if (archived.length) tabsEl.insertAdjacentHTML('beforeend', `<button class='tab-add' data-act='tab-archive' title='已归档 ${archived.length} 个页签' aria-label='已归档页签'>${icon('history', 's')}</button>`);
+  };
+  tabsEl.addEventListener('click', (e) => {
+    const b = e.target.closest(`[data-act='tab-archive']`); if (!b) return;
+    SLC.menu(b, [{ header: true, label: '已归档页签（点击恢复）' }].concat(archived.map((a) => ({ icon: 'history', label: a.title, run: () => restoreTab(a) }))), { align: 'end' });
+  });
+  tabsEl.addEventListener('contextmenu', (e) => {
+    const el = e.target.closest('[data-tid]'); if (!el) return; e.preventDefault();
+    const t = state.tabs.find((x) => x.id === el.dataset.tid); if (!t) return;
+    SLC.menu(el, [
+      { icon: 'pin', label: t.pinned ? '取消固定' : '固定页签', run: () => { t.pinned = !t.pinned; renderTabs(); } },
+      { icon: 'x', label: '关闭其他未固定页签', run: () => state.tabs.filter((x) => x !== t && !x.pinned).map((x) => x.id).forEach(closeTab) },
+      t.pinned ? { icon: 'x', label: '关闭', disabled: true, reason: '已固定的页签需先取消固定' } : { icon: 'x', label: '关闭', run: () => closeTab(t.id) },
+    ]);
+  });
+  const view = { ctx: true, errHi: true, wrap: false, wm: false };
+  function applyView() {
+    const s = SLC.active();
+    bodyEl.classList.toggle('no-errhi', !view.errHi);
+    bodyEl.classList.toggle('wrap', view.wrap);
+    bodyEl.classList.toggle('hits-only', !view.ctx && state.hits.length > 0);
+    bodyEl.classList.toggle('wm', view.wm);
+    bodyEl.dataset.wm = s ? `${s.user}@${s.host} · ${new Date().toLocaleDateString()}` : '';
+  }
+  const _rowHtml = rowHtml;
+  rowHtml = function (l, i, re, cur) {
+    const out = _rowHtml(l, i, re, cur);
+    if (!re) return out;
+    re.lastIndex = 0;
+    const hit = re.test(l); re.lastIndex = 0;
+    return hit ? out.replace(`class='lg-row`, `class='lg-row hit`) : out;
+  };
+  const _renderView = renderView;
+  renderView = function () { _renderView(); applyView(); };
+  const _extra2 = LG.extraTools;
+  LG.extraTools = (t, el) => {
+    _extra2(t, el);
+    const tg = (k, ic, label) => `<button class='icon-btn s' data-toggle data-view='${k}' aria-pressed='${view[k]}' title='${label}' aria-label='${label}'>${icon(ic, 's')}</button>`;
+    el.insertAdjacentHTML('beforeend', `<span class='vsep'></span>${tg('ctx', 'list', '显示上下文（关闭则只看命中行）')}${tg('errHi', 'alert', '异常 / 告警行高亮')}${tg('wrap', 'wrap', '自动换行')}<span class='vsep'></span><button class='icon-btn s' data-act='more' aria-label='更多' title='更多'>${icon('more', 's')}</button>`);
+  };
+  tbEl.addEventListener('toggle-change', (e) => {
+    const k = e.target.dataset.view; if (!k) return;
+    view[k] = e.detail.on; applyView();
+    if (k === 'ctx' && !view.ctx && !state.hits.length) toast('当前没有命中，先在页内查找或检索后再收起上下文', 'info');
+  });
+  const Q = String.fromCharCode(39);
+  const sh = (s) => Q + String(s).split(Q).join(Q + '\\' + Q + Q) + Q;
+  function grepCmd(t) {
+    const q = t.query;
+    if (!q) return t.find ? `grep -niF ${sh(t.find)} ${t.path}` : `tail -n ${ensureLines(t).length} ${t.path}`;
+    const kws = q.kws && q.kws.length ? q.kws : [q.kw];
+    const flags = '-n' + (q.cs ? '' : 'i') + (q.re ? 'E' : 'F') + (q.ctx ? ` -C ${q.ctx}` : '');
+    let cmd;
+    if (q.mode === 'all') cmd = `grep ${flags} ${sh(kws[0])} ${q.glob}` + kws.slice(1).map((k) => ` | grep ${q.cs ? '' : '-i '}${q.re ? '-E' : '-F'} ${sh(k)}`).join('');
+    else if (q.mode === 'any') cmd = `grep ${flags} ${kws.map((k) => '-e ' + sh(k)).join(' ')} ${q.glob}`;
+    else cmd = `grep ${flags} ${sh(kws.join(' '))} ${q.glob}`;
+    if (q.ex) cmd += ` | grep -v${q.cs ? '' : 'i'}F ${sh(q.ex)}`;
+    return cmd;
+  }
+  function diagHtml(t) {
+    const s = SLC.active();
+    const rows = [
+      ['会话', s ? `${s.user}@${s.host}:${s.port}` : '—'], ['链路', s ? s.via : '—'],
+      ['页签类型', { file: '文件原文', result: '检索结果' }[t.kind] || t.kind], ['路径', t.path || '—'],
+      ['已加载', `${ensureLines(t).length} 行`], ['命中', `${state.hits.length} 处`],
+      ['LIVE', t.live ? (t.paused ? '已暂停' : t.follow ? '跟随中' : '暂停跟随') : '未开启'], ['等价命令', grepCmd(t)],
+    ];
+    return `<table class='table'><tbody>${rows.map(([k, v]) => `<tr><td class='muted'>${k}</td><td class='mono' style='white-space:normal;word-break:break-all'>${esc(v)}</td></tr>`).join('')}</tbody></table>`;
+  }
+  LG.onToolAct2 = ((prev) => (act, el, t) => {
+    if (act !== 'more') { prev(act, el, t); return; }
+    SLC.menu(el, [
+      { icon: 'download', label: '导出当前页签', run: () => LG.onToolAct('live-dl', el) },
+      { icon: 'copy', label: '复制等价 grep 命令', run: () => SLC.copy(grepCmd(t), '已复制命令，可粘贴到终端执行') },
+      { icon: 'terminal', label: '在终端执行该命令', run: () => { localStorage.setItem('slc2:termPrefill', grepCmd(t)); location.href = 'terminal.html'; } },
+      { icon: 'external', label: '弹出为独立小窗', run: () => toast(`已弹出小窗：${t.title}（原型模拟）`, 'info') },
+      t.kind === 'file'
+        ? { icon: 'record', label: '录制此文件', run: () => { const s = SLC.active(); SLC.addTask({ kind: 'record', title: `录制 ${t.title}`, session: s ? s.name : '', progress: null, sub: '录制中', running: true, href: 'logs.html' }); toast('已开始录制，可在任务中心停止', 'ok'); } }
+        : { icon: 'record', label: '录制此文件', disabled: true, reason: '只有文件原文页签可以录制' },
+      { icon: 'eye', label: view.wm ? '关闭水印' : '显示水印', run: () => { view.wm = !view.wm; applyView(); } },
+      '-',
+      { icon: 'info', label: '诊断信息', run: () => SLC.inspector.open({ title: '诊断信息', icon: 'info', key: 'diag', html: diagHtml(t) }) },
+    ], { align: 'end' });
+  })(LG.onToolAct2);
+  Object.assign(LG, { openTab, renderTabs, renderView, rowHtml, archived, archiveTab, restoreTab, view, applyView, grepCmd, MAX_TABS });
+  applyView();
+  /* ── 段12：刻度条拖动·头尾 / 「新增 N 行」胶囊 ── */
+  const fmtB = (n) => n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  const _ruler = LG.renderRuler;
+  LG.renderRuler = (t) => {
+    _ruler(t);
+    const r = $('#lg-ruler'); const v = $('#lg-view'); if (!r || !v) return;
+    if (!t.size) t.size = t.kind === 'file' ? 1288490188 : Math.max(1, ensureLines(t).length) * 96;
+    const loaded = ensureLines(t).length * 96;
+    const off = Math.max(0, t.size - loaded);
+    const w = $('#lg-win', r);
+    if (w) w.title = `已加载 ${ensureLines(t).length} 行（约 ${fmtB(loaded)}）· 全文件 ${fmtB(t.size)} · 起始偏移 ${off.toLocaleString()} B`;
+    r.title = `点击或拖动跳转 · 全文件 ${fmtB(t.size)}`;
+    let drag = false;
+    const jump = (y) => { const b = r.getBoundingClientRect(); v.scrollTop = (y - b.top) / b.height * v.scrollHeight - v.clientHeight / 2; };
+    r.addEventListener('pointerdown', (e) => { drag = true; r.setPointerCapture(e.pointerId); jump(e.clientY); });
+    r.addEventListener('pointermove', (e) => { if (drag) jump(e.clientY); });
+    r.addEventListener('pointerup', () => { drag = false; });
+    r.addEventListener('pointercancel', () => { drag = false; });
+  };
+  function syncPill(t) {
+    let p = $('#lg-pill');
+    const show = t && t.live && !t.follow && t.unseen > 0 && t.id === state.activeTab;
+    if (!show) { if (p) p.remove(); return; }
+    if (!p) {
+      p = h(`<button class='btn primary s lg-pill' id='lg-pill' aria-live='polite'></button>`);
+      p.addEventListener('click', () => { const c = curTab(); if (!c) return; c.follow = true; c.unseen = 0; renderView(); });
+      bodyEl.append(p);
+    }
+    p.innerHTML = `${icon('arrowDown', 's')}新增 <span class='num'>${t.unseen}</span> 行`;
+  }
+  const _liveRender = LG.onLiveRender;
+  LG.onLiveRender = (t) => {
+    const len = ensureLines(t).length;
+    if (t.follow) t.unseen = 0;
+    else if (t.lastLen != null && len > t.lastLen) t.unseen = (t.unseen || 0) + (len - t.lastLen);
+    t.lastLen = len;
+    _liveRender(t);
+    const v = $('#lg-view'); if (!v) return;
+    v.addEventListener('scroll', () => {
+      const atBottom = v.scrollHeight - v.scrollTop - v.clientHeight < 8;
+      if (atBottom && !t.follow) { t.follow = true; t.unseen = 0; renderToolbar(t); syncPill(t); }
+      else if (!atBottom && t.follow) { t.follow = false; renderToolbar(t); syncPill(t); }
+    }, { passive: true });
+    syncPill(t);
+  };
+  const _extra3 = LG.extraTools;
+  LG.extraTools = (t, el) => {
+    _extra3(t, el);
+    el.insertAdjacentHTML('afterbegin', `<button class='icon-btn s' data-act='go-head' title='跳到开头' aria-label='跳到开头'>${icon('arrowUp', 's')}</button><button class='icon-btn s' data-act='go-tail' title='跳到末尾' aria-label='跳到末尾'>${icon('arrowDown', 's')}</button><span class='vsep'></span>`);
+  };
+  LG.onToolAct2 = ((prev) => (act, el, t) => {
+    const v = $('#lg-view');
+    if (act === 'go-head') { if (t.live) t.follow = false; if (v) v.scrollTop = 0; renderToolbar(t); syncPill(t); }
+    else if (act === 'go-tail') { if (t.live) { t.follow = true; t.unseen = 0; } if (v) v.scrollTop = v.scrollHeight; renderToolbar(t); syncPill(t); }
+    else prev(act, el, t);
+  })(LG.onToolAct2);
+  Object.assign(LG, { fmtB, syncPill });
+  /* ── 段13：流式检索 / 停止保留结果 / 无结果放宽建议 ── */
+  const reEsc = (k) => String(k).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function buildMatcher(q) {
+    const fl = q.cs ? '' : 'i';
+    const res = q.kws.map((k) => new RegExp(q.re ? k : reEsc(k), fl));
+    const phrase = new RegExp(q.re ? q.kws.join('|') : reEsc(q.kws.join(' ')), fl);
+    const ex = q.ex ? new RegExp(reEsc(q.ex), fl) : null;
+    const hit = q.mode === 'all' ? (l) => res.every((r) => r.test(l)) : q.mode === 'any' ? (l) => res.some((r) => r.test(l)) : (l) => phrase.test(l);
+    return (l) => hit(l) && !(ex && ex.test(l));
+  }
+  LG.runSearch = (q) => {
+    const s = SLC.active();
+    const match = buildMatcher(q);
+    const TOTAL = 2400; const GB = 5.8;
+    const src = demoLines(TOTAL, q.glob.length + q.kw.length);
+    const t = openTab({ kind: 'result', key: qKey(q) + '#' + Date.now(), title: q.kws.join(' '), path: `${q.glob} · ${qSub(q)}`, icon: 'search', lines: [], query: q, find: q.kws[0] || '', findRe: q.re, searching: true, stopped: false, scanned: 0, hitCount: 0, progress: 0 });
+    let timer = null; let lastOut = -1; let task = null;
+    const refresh = () => {
+      t.title = `${q.kws.join(' ')} · ${t.hitCount}`;
+      if (!state.tabs.includes(t)) return;
+      renderTabs();
+      if (t.id !== state.activeTab) return;
+      const v = $('#lg-view'); const keep = v ? v.scrollTop : 0;
+      computeHits(t); if (state.hitIdx < 0 && state.hits.length) state.hitIdx = 0;
+      renderView();
+      const nv = $('#lg-view'); if (nv) nv.scrollTop = keep;
+    };
+    const stop = (sub) => { if (!t.searching) return; clearInterval(timer); timer = null; t.searching = false; t.stopped = true; SLC.updateTask(task.id, { running: false, ok: false, sub }); refresh(); };
+    task = SLC.addTask({ kind: 'search', title: `检索「${q.kws.join(' · ')}」· ${q.glob}`, session: s ? s.name : '', progress: 0, rate: 0.001, sub: '准备中…', running: true, href: 'logs.html',
+      onStop: () => stop(`已停止 · 保留已得 ${t.hitCount} 行`) });
+    t.taskId = task.id;
+    t.stopSearch = () => { stop(`已停止 · 保留已得 ${t.hitCount} 行`); toast('已停止检索，已得结果保留', 'info'); };
+    t.onClose = () => stop('页签已关闭，检索已停止');
+    timer = setInterval(() => {
+      const end = Math.min(TOTAL, t.scanned + 160);
+      for (let i = t.scanned; i < end; i++) {
+        if (!match(src[i])) continue;
+        t.hitCount++;
+        const from = Math.max(0, i - q.ctx, lastOut + 1);
+        const to = Math.min(TOTAL - 1, i + q.ctx);
+        if (q.ctx && lastOut >= 0 && from > lastOut + 1) t.lines.push('--');
+        for (let j = from; j <= to; j++) t.lines.push(src[j]);
+        lastOut = Math.max(lastOut, to);
+      }
+      t.scanned = end; t.progress = Math.round(end / TOTAL * 100);
+      if (end < TOTAL) { SLC.updateTask(task.id, { progress: t.progress, sub: `已扫描 ${(end / TOTAL * GB).toFixed(1)} / ${GB} GB · 命中 ${t.hitCount} 行` }); refresh(); return; }
+      clearInterval(timer); timer = null; t.searching = false;
+      SLC.updateTask(task.id, { running: false, ok: true, progress: 100, sub: `${GB} GB · 命中 ${t.hitCount} 行` });
+      refresh();
+      if (t.hitCount) toast(`检索完成：命中 ${t.hitCount} 行`, 'ok'); else toast('检索完成，没有命中，可按建议放宽条件', 'info');
+    }, 300);
+    refresh();
+    return t;
+  };
+  const _extra4 = LG.extraTools;
+  LG.extraTools = (t, el) => {
+    _extra4(t, el);
+    if (t.kind !== 'result') return;
+    if (t.searching) el.insertAdjacentHTML('afterbegin', `<span class='chip info num'>${icon('loader', 'xs spin')}检索中 ${t.progress || 0}%</span><button class='btn s danger' data-act='search-stop'>${icon('square', 'xs')}停止</button><span class='vsep'></span>`);
+    else if (t.stopped) el.insertAdjacentHTML('afterbegin', `<span class='chip warn' title='检索被停止，当前为部分结果'>已停止 · 部分结果</span><button class='btn ghost s' data-act='search-rerun'>${icon('refresh', 's')}重新检索</button><span class='vsep'></span>`);
+  };
+  LG.onToolAct2 = ((prev) => (act, el, t) => {
+    if (act === 'search-stop') { if (t.stopSearch) t.stopSearch(); }
+    else if (act === 'search-rerun') { if (t.query) LG.runSearch(t.query); }
+    else prev(act, el, t);
+  })(LG.onToolAct2);
+  const _renderView2 = renderView;
+  renderView = function () {
+    _renderView2();
+    const t = curTab();
+    if (!t || t.kind !== 'result' || t.searching || t.lines.length || t.error) return;
+    const q = t.query || { kws: [] };
+    const sug = [];
+    if (q.range !== 'today' && q.range !== 'custom') sug.push(['relax-range', '时间放宽到「今天」']);
+    if (q.kws.length > 1 && q.mode !== 'any') sug.push(['relax-any', '匹配方式改为「任一」']);
+    if (q.ex) sug.push(['relax-ex', `去掉排除词「${q.ex}」`]);
+    if (q.cs) sug.push(['relax-cs', '不区分大小写']);
+    if (q.re) sug.push(['relax-re', '关闭正则，按字面匹配']);
+    if (q.glob && q.glob.endsWith('.log')) sug.push(['relax-glob', '通配扩大到轮转文件 *.log*']);
+    const v = $('#lg-view'); if (!v) return;
+    v.innerHTML = `<div class='lg-empty'><div><div style='font-size:var(--fs-l);color:var(--ink-2);margin-bottom:var(--sp-2)'>${t.stopped ? '检索已停止，暂未命中' : '没有命中'}</div><p class='muted mono' style='font-size:var(--fs-s)'>${esc(LG.qLabel(q))} · ${esc(LG.qSub(q))}</p>${sug.length ? `<p class='hint' style='margin-top:var(--sp-3)'>可以试试放宽条件：</p><div class='row wrap' style='justify-content:center;margin-top:var(--sp-2)'>${sug.map(([a, l]) => `<button class='btn s' data-act='${a}'>${esc(l)}</button>`).join('')}</div>` : ''}</div></div>`;
+  };
+  bodyEl.addEventListener('click', (e) => {
+    const a = e.target.closest(`[data-act^='relax-']`); const t = curTab();
+    if (!a || !t || !t.query) return;
+    const q = Object.assign({}, t.query, { kws: t.query.kws.slice() });
+    const k = a.dataset.act;
+    if (k === 'relax-range') q.range = 'today';
+    else if (k === 'relax-any') q.mode = 'any';
+    else if (k === 'relax-ex') q.ex = '';
+    else if (k === 'relax-cs') q.cs = false;
+    else if (k === 'relax-re') q.re = false;
+    else if (k === 'relax-glob') q.glob = q.glob + '*';
+    q.kw = q.kws.join(' ');
+    LG.fillQuery(q); LG.pushRecent(q); LG.runSearch(q);
+  });
+  Object.assign(LG, { buildMatcher, renderView });
+  /* ── 段14：多行选择 / 行菜单 / 问 AI 命令卡 / 行上下文 / 最近文件 / ⌘K ── */
+  const NL = String.fromCharCode(10);
+  const DEMO_FILES = ['/app/logs/app.log', '/app/logs/gateway.log', '/app/logs/error.log'];
+  const recentFiles = () => { const l = LS.get('recentFiles'); return l.length ? l : DEMO_FILES; };
+  const originOf = (t) => (t.query ? (t.query.glob.includes('*') ? t.query.glob.split('*')[0] + 'app.log' : t.query.glob) : (t.path || ''));
+  const msgOf = (l) => { const s = String(l); const i = s.indexOf('] '); return i >= 0 ? s.slice(i + 2) : s; };
+  function focusSearch() { const c = $('.ctx'); if (c && c.dataset.collapsed === 'true') SLC.toggleCtx(); const k = $('#q-kw'); if (k) k.focus(); }
+  function fillPalette() {
+    const files = recentFiles();
+    LG_PALETTE.splice(0, LG_PALETTE.length,
+      ...files.map((f) => ({ icon: 'fileText', title: `打开 ${f}`, sub: '最近文件', run: () => openFile(f) })),
+      ...files.slice(0, 3).map((f) => ({ icon: 'activity', title: `LIVE 跟随 ${f}`, sub: 'tail -F', run: () => startLive(openFile(f)) })),
+      { icon: 'search', title: '聚焦检索关键字', sub: '左侧检索面板', run: focusSearch },
+      { icon: 'square', title: '停止当前检索', run: () => { const t = curTab(); if (t && t.searching && t.stopSearch) t.stopSearch(); else toast('当前页签没有进行中的检索', 'info'); } });
+  }
+  const _openFile = openFile;
+  openFile = function (path, opt) { const l = LS.get('recentFiles').filter((x) => x !== path); l.unshift(path); LS.set('recentFiles', l.slice(0, 8)); fillPalette(); return _openFile(path, opt); };
+  function selRange(t) { if (!t || !t.sel) return null; return [Math.min(t.sel[0], t.sel[1]), Math.max(t.sel[0], t.sel[1])]; }
+  function syncSelBar(t, r) {
+    let b = $('#lg-selbar');
+    if (!r) { if (b) b.remove(); return; }
+    if (!b) { b = h(`<div class='lg-selbar' id='lg-selbar' role='toolbar' aria-label='选中行操作'></div>`); bodyEl.append(b); }
+    b.innerHTML = `<span class='num'>已选 ${r[1] - r[0] + 1} 行</span><span class='vsep'></span><button class='btn ghost s' data-act='sel-ai'>${icon('sparkles', 's')}问 AI</button><button class='btn ghost s' data-act='sel-copy'>${icon('copy', 's')}复制</button><button class='btn ghost s' data-act='sel-bm'>${icon('bookmark', 's')}加书签</button><button class='icon-btn s' data-act='sel-clear' aria-label='取消选择' title='取消选择 Esc'>${icon('x', 'xs')}</button>`;
+  }
+  function applySel() {
+    const t = curTab(); const r = selRange(t);
+    $$('#lg-view .lg-row.sel').forEach((x) => x.classList.remove('sel'));
+    if (r) for (let i = r[0]; i <= r[1]; i++) { const row = $(`#lg-view [data-ln='${i}']`); if (row) row.classList.add('sel'); }
+    syncSelBar(t, r);
+  }
+  let aiCtx = null;
+  let ctxState = null;
+  function aiAnalyze(t, lines) {
+    const txt = lines.join(NL); const p = t.query ? t.query.glob : (t.path || '/app/logs/app.log');
+    const pts = []; const cmds = [];
+    if (/NullPointer/.test(txt)) { pts.push('OrderService.java:88 抛出空指针：多半是上游返回了空对象，或缓存未命中后没有判空。'); cmds.push(['统计空指针出现次数', `grep -c 'NullPointerException' ${p}`]); cmds.push(['看抛出点之前的调用', `grep -n -B 5 'OrderService.java:88' ${p} | tail -n 40`]); }
+    if (/timeout/i.test(txt)) { pts.push('上游 3000ms 超时：检查下游服务负载、连接池是否耗尽，以及网络延迟。'); cmds.push(['看超时是否集中在某个时段', `grep -i 'timeout' ${p} | cut -c1-16 | sort | uniq -c | tail`]); cmds.push(['查看已建立的连接数', 'ss -tan state established | wc -l']); }
+    if (/redis/i.test(txt)) { pts.push('Redis 在重连：确认 Redis 可达，并核对密码和 maxclients 配置。'); cmds.push(['探测 Redis 连通性', 'redis-cli -h 10.8.1.5 -p 6379 ping']); }
+    if (!pts.length) pts.push('选中内容是常规运行日志，没有异常信号。要排查问题，可以选中 ERROR / WARN 行再问。');
+    return { pts, cmds };
+  }
+  askAI = function (t, a, b) {
+    if (b == null) b = a;
+    const sel = t.lines.slice(a, b + 1);
+    const { pts, cmds } = aiAnalyze(t, sel);
+    aiCtx = { t, a, b, cmds };
+    const s = SLC.active();
+    const html = `<div class='row wrap'><span class='chip accent'>${icon('fileText', 'xs')}${esc(t.title)} · 第 ${a + 1}${b > a ? '–' + (b + 1) : ''} 行</span>${s ? `<span class='chip'>${icon('server', 'xs')}${esc(s.name)}</span>` : ''}</div>`
+      + `<pre class='card lg-ctxbox' style='padding:var(--sp-2);white-space:pre-wrap'>${esc(sel.slice(0, 12).join(NL) + (sel.length > 12 ? NL + '…（共 ' + sel.length + ' 行）' : ''))}</pre>`
+      + `<div class='lg-ai'><b>分析</b><ul>${pts.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`
+      + (cmds.length ? `<div class='ctx-section'><h3>${icon('terminal', 'xs')}排查命令</h3>${cmds.map(([title, cmd], i) => `<div class='card lg-cmd'><div class='row'><span class='grow'>${esc(title)}</span><button class='icon-btn s' data-lgact='cmd-copy' data-i='${i}' title='复制' aria-label='复制'>${icon('copy', 'xs')}</button><button class='btn s' data-lgact='cmd-run' data-i='${i}'>${icon('terminal', 's')}在终端执行</button></div><code class='mono'>${esc(cmd)}</code></div>`).join('')}</div>` : '')
+      + `<p class='hint'>原型中的分析为模拟结果，实际由设置里配置的 AI 服务商生成。</p>`;
+    SLC.inspector.open({ title: '问 AI', icon: 'sparkles', key: 'ask-line', actions: '', html, foot: `<div class='input-wrap'><input id='lg-ai-q' placeholder='继续追问，例如：怎么修复？' aria-label='追问'><button class='icon-btn s' data-lgact='ai-send' aria-label='发送'>${icon('send', 's')}</button></div>` });
+  };
+  function aiFollow() {
+    const inp = $('#lg-ai-q'); const q = inp ? inp.value.trim() : ''; if (!q) return; inp.value = '';
+    const body = SLC.inspector.body; if (!body) return;
+    body.insertAdjacentHTML('beforeend', `<div class='lg-ai me'>${esc(q)}</div><div class='lg-ai'>${icon('loader', 'xs spin')} 思考中…</div>`);
+    const last = body.lastElementChild; body.scrollTop = body.scrollHeight;
+    setTimeout(() => { last.textContent = /修|fix|怎么/i.test(q) ? '建议在 OrderService 第 88 行前对上游返回值判空，并记录 traceId；下游超时从 3000ms 改为分级重试。修复后用上面的统计命令对比前后次数。' : '结合选中日志又检查了一遍，没有发现新的异常模式。可以把时间范围放宽到「今天」再检索一次做对比。'; body.scrollTop = body.scrollHeight; }, 700);
+  }
+  function showLineCtx(t, ln, span) {
+    span = span || 10;
+    const a = Math.max(0, ln - span); const b = Math.min(t.lines.length - 1, ln + span);
+    const rows = t.lines.slice(a, b + 1).map((l, k) => `<div class='lg-ctxrow${a + k === ln ? ' cur' : ''}'><span class='no'>${a + k + 1}</span><span>${esc(l)}</span></div>`).join('');
+    ctxState = { t, ln, span, a, b };
+    SLC.inspector.open({ title: `行上下文 · 第 ${ln + 1} 行`, icon: 'list', key: 'line-ctx', actions: '', html: `<p class='hint'>${esc(t.path || t.title)} · 前后各 ${span} 行</p><div class='card lg-ctxbox'>${rows}</div>`, foot: `<div class='row'><button class='btn s' data-lgact='ctx-more'>${icon('plus', 's')}再多 10 行</button><button class='btn ghost s' data-lgact='ctx-copy'>${icon('copy', 's')}复制</button><span class='grow'></span><button class='btn primary s' data-lgact='ctx-ai'>${icon('sparkles', 's')}问 AI</button></div>` });
+  }
+  function openOrigin(t, ln) {
+    const target = t.lines[ln];
+    const f = openFile(originOf(t));
+    const lines = ensureLines(f);
+    const at = lines.indexOf(target);
+    /* 定位失败：只打开原文并说明原因，绝不把结果行插进原文（原文必须保持只读、行号稳定） */
+    if (at < 0) { renderView(); toast('已打开原文，但在已加载的部分没有找到这一行（可能已轮转或位于未加载的切片），未做定位', 'warn', { duration: 6000 }); return; }
+    f.sel = [at, at]; renderView();
+    setTimeout(() => { const row = $(`#lg-view [data-ln='${at}']`); if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('lg-flash'); } });
+  }
+  const BM_REASON = '检索结果行请先「从此处打开原文」再加书签';
+  const inspEl = $('.inspector');
+  if (inspEl) {
+    inspEl.addEventListener('click', (e) => {
+      const a = e.target.closest('[data-lgact]'); if (!a) return; const k = a.dataset.lgact;
+      if ((k === 'cmd-copy' || k === 'cmd-run') && aiCtx) { const c = aiCtx.cmds[+a.dataset.i]; if (!c) return; if (k === 'cmd-copy') SLC.copy(c[1], '已复制命令'); else { localStorage.setItem('slc2:termPrefill', c[1]); location.href = 'terminal.html'; } }
+      else if (k === 'ai-send') aiFollow();
+      else if (k === 'ctx-more' && ctxState) showLineCtx(ctxState.t, ctxState.ln, ctxState.span + 10);
+      else if (k === 'ctx-copy' && ctxState) SLC.copy(ctxState.t.lines.slice(ctxState.a, ctxState.b + 1).join(NL), '已复制上下文');
+      else if (k === 'ctx-ai' && ctxState) askAI(ctxState.t, ctxState.a, ctxState.b);
+    });
+    inspEl.addEventListener('keydown', (e) => { if (e.target.id === 'lg-ai-q' && e.key === 'Enter') { e.preventDefault(); aiFollow(); } });
+  }
+  bodyEl.addEventListener('contextmenu', (e) => {
+    const row = e.target.closest('.lg-row'); if (!row) return;
+    e.preventDefault(); e.stopPropagation();
+    const t = curTab(); if (!t) return;
+    const ln = +row.dataset.ln; const text = t.lines[ln];
+    let r = selRange(t); if (!r || ln < r[0] || ln > r[1]) { t.sel = [ln, ln]; r = [ln, ln]; applySel(); }
+    const n = r[1] - r[0] + 1; const isFile = t.kind === 'file';
+    SLC.menu(row, [
+      { header: true, label: n > 1 ? `已选 ${n} 行（第 ${r[0] + 1}–${r[1] + 1} 行）` : `第 ${ln + 1} 行` },
+      { icon: 'copy', label: n > 1 ? `复制 ${n} 行` : '复制本行', run: () => SLC.copy(t.lines.slice(r[0], r[1] + 1).join(NL)) },
+      { icon: 'sparkles', label: n > 1 ? '问 AI：解释选中内容' : '问 AI：解释这一行', run: () => askAI(t, r[0], r[1]) },
+      isFile ? { icon: 'bookmark', label: '加书签', run: () => addBookmark(t.path, ln, text) } : { icon: 'bookmark', label: '加书签', disabled: true, reason: BM_REASON },
+      { icon: 'list', label: '查看行上下文', run: () => showLineCtx(t, ln) },
+      { icon: 'search', label: '以选中内容检索', run: () => { const s = (getSelection().toString() || msgOf(text)).trim().slice(0, 80); if (isFile && !$('#q-glob').value) $('#q-glob').value = t.path; if (s) addKw(s); focusSearch(); } },
+      '-',
+      isFile ? { icon: 'fileText', label: '从此处打开原文', disabled: true, reason: '当前已经是原文页签' } : { icon: 'fileText', label: '从此处打开原文', run: () => openOrigin(t, ln) },
+    ]);
+    const m = $$('.menu').pop(); if (m) { m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 8) + 'px'; }
+  }, true);
+  bodyEl.addEventListener('click', (e) => {
+    const op = e.target.closest('[data-open]'); if (op) { openFile(op.dataset.open); return; }
+    if (e.target.closest(`[data-act='empty-focus']`)) { focusSearch(); return; }
+    const t = curTab();
+    const a = e.target.closest('[data-act]');
+    if (a) {
+      const r = selRange(t); const k = a.dataset.act; if (!t) return;
+      if (k === 'sel-ai' && r) askAI(t, r[0], r[1]);
+      else if (k === 'sel-copy' && r) SLC.copy(t.lines.slice(r[0], r[1] + 1).join(NL), `已复制 ${r[1] - r[0] + 1} 行`);
+      else if (k === 'sel-bm' && r) { if (t.kind === 'file') addBookmark(t.path, r[0], t.lines[r[0]]); else toast(BM_REASON, 'warn'); }
+      else if (k === 'sel-clear') { t.sel = null; applySel(); }
+      return;
+    }
+    const row = e.target.closest('.lg-row'); if (!row || !t) return;
+    if (getSelection().toString() && !e.shiftKey) return;
+    const ln = +row.dataset.ln;
+    if (e.shiftKey && t.sel) t.sel = [t.sel[0], ln];
+    else if (t.sel && t.sel[0] === ln && t.sel[1] === ln) t.sel = null;
+    else t.sel = [ln, ln];
+    applySel();
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && !curTab()) { e.preventDefault(); focusSearch(); }
+    else if (e.key === 'Escape' && !e.defaultPrevented) { const t = curTab(); if (t && t.sel) { t.sel = null; applySel(); } }
+  });
+  const _renderView3 = renderView;
+  renderView = function () { _renderView3(); applySel(); };
+  LG.emptyHtml = () => `<div class='lg-empty'><div class='lg-start'><div class='glyph'>${icon('fileText')}</div><h2>还没有打开日志</h2><p class='muted'>打开日志文件可以看原文或开启 LIVE；也可以在左侧填好条件直接检索。</p>`
+    + `<div class='card lg-recent'><div class='menu-label'>最近文件</div>${recentFiles().map((f) => `<button class='list-item' data-open='${esc(f)}'>${icon('fileText', 's')}<span class='grow mono ell'>${esc(f)}</span><span class='meta'>打开</span></button>`).join('')}</div>`
+    + `<div class='row'><a class='btn' href='files.html'>${icon('folder', 's')}浏览文件</a><button class='btn ghost' data-act='empty-focus'>${icon('search', 's')}去检索</button></div>`
+    + `<div class='reason'><span class='kbd'>${SLC.MOD}K</span> 选最近文件 · <span class='kbd'>${SLC.MOD}F</span> 聚焦检索 / 页内查找 · <span class='kbd'>F3</span> 下一处命中</div></div></div>`;
+  fillPalette();
+  Object.assign(LG, { openFile, askAI, showLineCtx, openOrigin, applySel, selRange, focusSearch, recentFiles, fillPalette, renderView });
+  /* ── 启动 ── */
+  if (boot.file) { const t = openFile(boot.file); if (/denied|forbidden/i.test(boot.file)) { t.error = 'Permission denied（无读权限）'; renderView(); } else if (boot.live) startLive(t); }
+  else renderView();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,6955 @@
+/* ============================================================
+   字号体系（统一收口）
+   全库原本 508 处硬编码 font-size、16 种取值 → 收敛为 7 档语义化 token。
+   定义在 :root 而非 .theme-modern —— 因为 styles-*.css 是经典/现代主题
+   共用的基础样式，若只在 .theme-modern 下定义，经典主题会因取不到值
+   而回退到浏览器默认 16px。
+   组件一律引用 token，禁止再写裸 px。
+   ============================================================ */
+:root {
+  --fs-2xs: 11px;    /* 极小：徽标、计数、时间戳、主机地址 */
+  --fs-xs: 12px;     /* 次要：辅助说明、表头 */
+  --fs-sm: 13px;     /* 小：分组标签、次要正文、服务器名 */
+  --fs-base: 14px;   /* 基准（系统字号） */
+  --fs-md: 15px;     /* 中：小标题 */
+  --fs-lg: 16px;     /* 大：区块标题 */
+  --fs-xl: 18px;     /* 特大：页面标题 */
+  --fs-title: 15px;  /* 兼容旧引用 */
+  /* 圆角刻度：与字号 token 同理必须定义在 :root（经典主题共用基础样式文件，
+     若只在 .theme-modern 下定义，classic 取不到值会导致圆角声明整条失效）。
+     .theme-modern 内仍保留同名覆盖，便于主题定制。 */
+  --r-s: 6px;
+  --r-m: 8px;
+  --r-l: 10px;
+  /* 同心圆角（2026-11-09）：嵌在「有内边距的容器」里的子控件用这个，
+     而不是自己猜一个数字。公式 = 外圆角 − 内缩距离，同心才不会出现
+     「方角里套圆角」的错位。
+     当前用于检索组：外层 --r-s(6px)，容器 1px 边框 + 2px 内衬 = 内缩 3px
+     → 内部控件 3px。
+     ⚠️ 不要写成 var(--r-s)/2：那只是本组内缩恰好为 3px 时的巧合结果，
+     一旦容器的边框/内衬改了，除以 2 就不再同心，而减法永远成立。 */
+  --r-s-inset: calc(var(--r-s) - 3px);
+}
+
+/* ============================================================
+   控件几何刻度（统一收口）
+   按钮 / 输入框 / 下拉 / 分段 等表单控件统一走这套 token。
+   规范：组件引用 token，禁止再写裸 px（token 定义处允许字面值）。
+   刻度对齐原型 .btn / .input（prototype.html 45–59 行）
+   ============================================================ */
+:root {
+  --ctl-h: 28px;        /* 标准控件高度（原型 .btn / .input 28px） */
+  --ctl-h-sm: 24px;     /* 紧凑控件高度（原型 .btn.sm 24px） */
+  --ctl-radius: 6px;    /* 控件圆角（原型 --r-s） */
+  --ctl-pad-x: 11px;    /* 标准控件左右内边距（原型 .btn 0 11px） */
+  --ctl-pad-x-sm: 8px;  /* 紧凑控件左右内边距（原型 .btn.sm 0 8px） */
+  --ctl-icon-gap: 6px;  /* 图标与文字间距（原型 .btn gap 6px） */
+  --ctl-edge: 8px;      /* 控件之间的呼吸间距 */
+  --on-accent: #ffffff; /* 强调色底之上的前景色（主按钮文字/图标） */
+}
+
+/* ============================================================
+   Modern Theme — Vercel + Cal.com 风格
+   纯白底 + 黑白主调 + Vercel Blue 强调 + Geist 字体
+   ============================================================ */
+
+/* --- 1. CSS 变量 --- */
+/* html 底色随主题（防深色主题白边；.ui-theme-* 挂在 .app-shell 上） */
+:root:has(.theme-modern) {
+  background: var(--bg);
+}
+:root:has(.ui-theme-geist) { background: var(--bg); }
+:root:has(.ui-theme-carbon) { background: #0a0a0a; }
+:root:has(.ui-theme-steel) { background: #f6f8fa; }
+:root:has(.ui-theme-slate) { background: #0b1220; }
+:root:has(.ui-theme-sand) { background: #faf9f7; }
+:root:has(.ui-theme-espresso) { background: #1c1917; }
+:root:has(.ui-theme-cal) { background: var(--panel); }
+:root:has(.ui-theme-ink) { background: #09090b; }
+:root:has(.ui-theme-sage) { background: #f5f6f2; }
+:root:has(.ui-theme-graphite) { background: #171a19; }
+
+:root:has(.pip-standalone) {
+  background: #0a0a0a;
+}
+
+.theme-modern {
+  font-size: var(--fs-base);
+  --bg: #fafafa;
+  --panel: #ffffff;
+  --panel-strong: #ffffff;
+  --panel-muted: #f5f5f5;
+  --ink: #171717;
+  --ink-soft: #666666;
+  --ink-muted: #8f8f8f;
+  --line: #eaeaea;
+  --line-strong: #d4d4d4;
+  /* 2026-10-28：基础 :root 的 accent 三件套由纯蓝改为暖墨绿。
+     原值 #0070f3 / #0060df / rgba(0,112,243,.08) 是 Vercel 蓝 ——
+     任何主题类挂载前被读到的元素（按钮、选中条、步骤高亮、提示区背景）
+     都会显示蓝色，与已改造的 8 套暖灰主题冲突。 */
+  --accent: #3b6b5a;
+  --accent-strong: #2e5748;
+  --accent-soft: rgba(59, 107, 90, 0.10);
+  --green: #0a7b3e;
+  /* 状态点 / 语义色（原型 :root 同名令牌，此前被引用却未定义，靠硬编码兜底） */
+  --green-dot: #22c55e;
+  --red: #d41313;
+  --red-soft: rgba(212, 19, 19, 0.07);
+  --amber: #b45309;
+  --amber-soft: rgba(180, 83, 9, 0.09);
+  --warning: #b45309;
+  /* 圆角刻度（原型 --r-s / --r-m / --r-l） */
+  --r-s: 6px;
+  --r-m: 8px;
+  --r-l: 10px;
+  /* 等宽字体：终端 / 日志 / 行号统一取此值 */
+  --mono: "Geist Mono", "SFMono-Regular", "Menlo", "Consolas", monospace;
+  --mono-font-family: var(--mono);
+  /* 轻量阴影（--shadow-pop 的收敛版，用于悬浮 pill / 小卡片） */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shell: #0a0a0a;
+  --shell-soft: #111111;
+  --shell-ink: #e8e8e8;
+  --shell-mut: #5c6b7a;
+  --sidebar-bg: #ffffff;
+  --sidebar-line: #eaeaea;
+  /* var(--ink) 之上的前景（页签选中、黑底徽标等）；离线状态点；遮罩 */
+  --on-ink: #ffffff;
+  --dot-idle: #c8ccd2;
+  --overlay: rgba(23, 23, 23, 0.28);
+  --app-font-family: "Geist", "Inter", -apple-system, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  /* --font-ui：界面正文字体别名（2026-10-19 修复）。
+     本文件内 10 处 font-family: var(--font-ui) 引用它，但该 token 从未定义 ——
+     这些声明全部失效、静默回落到继承字体。定义为 --app-font-family 别名后，
+     既能继承设置中心的「界面字体」选择，也不改变既有默认观感。 */
+  --font-ui: var(--app-font-family);
+  /* 图片背景层：仅保留仍在消费的地址变量（App 内联注入真实值，此处 none 兜底）。
+     已删除一批退役死 token（自定义纯色背景色 / 文字色 / 渐变起止色 / shell 背景 /
+     面板色调 / 日志背景色 / 终端背景色）：它们属于 2026-10-02 之前的自定义主题体系，
+     全仓库已无任何 var() 消费（经全量核对确认）。 */
+  --custom-background-image: none;
+  --log-viewer-background: linear-gradient(180deg, var(--shell), var(--shell-soft));
+  --terminal-background: var(--shell);
+  --terminal-background-soft: var(--shell-soft);
+
+  background: var(--bg);
+  font-family: var(--app-font-family);
+  letter-spacing: -0.01em;
+}/* ============================================================
+   8 套内置主题（.ui-theme-<id>，定稿见 docs/ui-redesign-2026-09/
+   设置中心重设计方案-2026-10-01.md §3.2 / 主题系统实施梳理-2026-10-02.md）
+   每套 = 完整 token 组；强调色随主题走（on-accent 黑白由对比度决定）。
+   基础 .theme-modern 块的取值 = 晨白兜底。
+   ============================================================ */
+
+.theme-modern.ui-theme-geist {
+  --bg: #f7f7f4; --panel: #fcfcf8; --panel-strong: #ffffff; --panel-muted: #f0f0ec;
+  --ink: #1c1e1a; --ink-soft: #5f635c; --ink-muted: #8b8f86;
+  --line: #e2e3da; --line-strong: #c9cbbf;
+  --accent: #3b6b5a; --accent-strong: #2f5648; --accent-soft: rgba(59, 107, 90, 0.08);
+  --on-accent: #ffffff;
+  --green: #22703f; --green-dot: #22c55e; --red: #b8433a; --red-soft: rgba(212, 19, 19, 0.07);
+  --amber: #96601c; --amber-soft: rgba(180, 83, 9, 0.09); --warning: #96601c;
+  --shell: #0a0a0a; --shell-soft: #111111; --shell-ink: #d7dde5; --shell-mut: #5c6b7a;
+  --sidebar-bg: #fcfcf8; --sidebar-line: #e2e3da;
+  --on-ink: #ffffff; --dot-idle: #c8ccd2;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.theme-modern.ui-theme-carbon {
+  --bg: #121411; --panel: #191c17; --panel-strong: #1f231d; --panel-muted: #1f231d;
+  --ink: #eceee7; --ink-soft: #a8ac9f; --ink-muted: #7c8172;
+  --line: #2e332a; --line-strong: #434a3c;
+  --accent: #5fa88a; --accent-strong: #6daf94; --accent-soft: rgba(95, 168, 138, 0.16);
+  --on-accent: #ffffff;
+  --green: #4ade80; --green-dot: #4ade80; --red: #f87171; --red-soft: rgba(248, 113, 113, 0.14);
+  --amber: #fbbf24; --amber-soft: rgba(251, 191, 36, 0.14); --warning: #fbbf24;
+  --shell: #050505; --shell-soft: #0b0b0d; --shell-ink: #d7dde5; --shell-mut: #6b7684;
+  --sidebar-bg: #191c17; --sidebar-line: #2e332a;
+  --on-ink: #0a0a0a; --dot-idle: #4a4a4a;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.theme-modern.ui-theme-steel {
+  --bg: #f5f7f7; --panel: #fbfcfc; --panel-strong: #ffffff; --panel-muted: #eef1f1;
+  --ink: #1b232b; --ink-soft: #57646d; --ink-muted: #7f8d96;
+  --line: #dfe5e7; --line-strong: #c5ced2;
+  --accent: #3f6c86; --accent-strong: #32566b; --accent-soft: rgba(63, 108, 134, 0.09);
+  --on-accent: #ffffff;
+  --green: #22703f; --green-dot: #22c55e; --red: #b8433a; --red-soft: rgba(212, 19, 19, 0.07);
+  --amber: #96601c; --amber-soft: rgba(180, 83, 9, 0.09); --warning: #96601c;
+  --shell: #0a0a0a; --shell-soft: #111111; --shell-ink: #d7dde5; --shell-mut: #5c6b7a;
+  --sidebar-bg: #fbfcfc; --sidebar-line: #dfe5e7;
+  --on-ink: #ffffff; --dot-idle: #c2ccd6;
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+.theme-modern.ui-theme-slate {
+  --bg: #101820; --panel: #16202a; --panel-strong: #1c2733; --panel-muted: #121b23;
+  --ink: #e0e7ec; --ink-soft: #8d9aa4; --ink-muted: #6b7883;
+  --line: #243140; --line-strong: #354556;
+  --accent: #5b93b8; --accent-strong: #6a9dbf; --accent-soft: rgba(91, 147, 184, 0.14);
+  --on-accent: #141414;
+  --green: #4ade80; --green-dot: #4ade80; --red: #f87171; --red-soft: rgba(248, 113, 113, 0.14);
+  --amber: #fbbf24; --amber-soft: rgba(251, 191, 36, 0.14); --warning: #fbbf24;
+  --shell: #060a12; --shell-soft: #0b1220; --shell-ink: #cbd5e1; --shell-mut: #64748b;
+  --sidebar-bg: #16202a; --sidebar-line: #243140;
+  --on-ink: #0b1220; --dot-idle: #3a4a63;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.theme-modern.ui-theme-sand {
+  --bg: #f8f6f1; --panel: #fbf9f3; --panel-strong: #fefcf8; --panel-muted: #f1ede5;
+  --ink: #211d18; --ink-soft: #665e52; --ink-muted: #918777;
+  --line: #e5dfd2; --line-strong: #cfc5b2;
+  --accent: #7d5a22; --accent-strong: #64481b; --accent-soft: rgba(125, 90, 34, 0.1);
+  --on-accent: #ffffff;
+  --green: #41693d; --green-dot: #22c55e; --red: #9a4a3e; --red-soft: rgba(212, 19, 19, 0.07);
+  --amber: #96601c; --amber-soft: rgba(180, 83, 9, 0.09); --warning: #96601c;
+  --shell: #0a0a0a; --shell-soft: #111111; --shell-ink: #d7dde5; --shell-mut: #5c6b7a;
+  --sidebar-bg: #fbf9f3; --sidebar-line: #e5dfd2;
+  --on-ink: #ffffff; --dot-idle: #cfc8bc;
+  --shadow-sm: 0 2px 8px rgba(28, 25, 23, 0.06);
+}
+
+.theme-modern.ui-theme-espresso {
+  --bg: #1e1a16; --panel: #282320; --panel-strong: #302a25; --panel-muted: #231f19;
+  --ink: #f2efe9; --ink-soft: #b5ada2; --ink-muted: #847a6f;
+  --line: #363029; --line-strong: #4c443a;
+  --accent: #c98a3f; --accent-strong: #ce944f; --accent-soft: rgba(201, 138, 63, 0.14);
+  --on-accent: #141414;
+  --green: #4ade80; --green-dot: #4ade80; --red: #f87171; --red-soft: rgba(248, 113, 113, 0.14);
+  --amber: #fbbf24; --amber-soft: rgba(251, 191, 36, 0.14); --warning: #fbbf24;
+  --shell: #120f0d; --shell-soft: #191512; --shell-ink: #e7e1da; --shell-mut: #857a70;
+  --sidebar-bg: #282320; --sidebar-line: #363029;
+  --on-ink: #1c1917; --dot-idle: #4a423a;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.theme-modern.ui-theme-cal {
+  --bg: #fbfbf9; --panel: #fdfdfb; --panel-strong: #ffffff; --panel-muted: #f4f4f1;
+  --ink: #1c1c1a; --ink-soft: #616159; --ink-muted: #8b8b82;
+  --line: #e4e4df; --line-strong: #cacac2;
+  --accent: #2a2a26; --accent-strong: #22221e; --accent-soft: rgba(42, 42, 38, 0.06);
+  --on-accent: #ffffff;
+  --green: #22703f; --green-dot: #22c55e; --red: #b8433a; --red-soft: rgba(212, 19, 19, 0.07);
+  --amber: #96601c; --amber-soft: rgba(180, 83, 9, 0.09); --warning: #96601c;
+  --shell: #0a0a0a; --shell-soft: #111111; --shell-ink: #d7dde5; --shell-mut: #5c6b7a;
+  --sidebar-bg: #fdfdfb; --sidebar-line: #e4e4df;
+  --on-ink: #ffffff; --dot-idle: #cfcfcf;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.theme-modern.ui-theme-ink {
+  --bg: #0d0d0c; --panel: #1a1a18; --panel-strong: #222220; --panel-muted: #131312;
+  --ink: #faf9f5; --ink-soft: #a3a29b; --ink-muted: #72716a;
+  --line: #282825; --line-strong: #403f3a;
+  --accent: #f0efe9; --accent-strong: #f5f4f0; --accent-soft: rgba(240, 239, 233, 0.1);
+  --on-accent: #141414;
+  --green: #4ade80; --green-dot: #4ade80; --red: #f87171; --red-soft: rgba(248, 113, 113, 0.14);
+  --amber: #fbbf24; --amber-soft: rgba(251, 191, 36, 0.14); --warning: #fbbf24;
+  --shell: #050505; --shell-soft: #0c0c0e; --shell-ink: #d7dde5; --shell-mut: #6b7280;
+  --sidebar-bg: #1a1a18; --sidebar-line: #282825;
+  --on-ink: #09090b; --dot-idle: #3f3f46;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+/* ============================================================
+   石墨青族（2026-10-20，取自 VRC 默认主题）
+   用户反馈「顶部线条加粗扎眼，按 VRC 配色来」：SLC 线条实测本就是 1px，
+   扎眼源于「纯白 panel + 中性灰线」的硬过渡；VRC 用「微暖白 + 暖灰绿线」，
+   线融入整体色调。故整族改为低饱和灰绿，而非把线改细。
+   ============================================================ */
+.theme-modern.ui-theme-sage {
+  /* --panel-muted 2026-10-25：#eef1e8 → #edefeb（用户反馈「这些背景色乱七八糟」）。
+     原值的色度(chroma)=9，是底色 --bg(chroma=4) 的两倍多 —— 凹陷区（输入框、
+     未选中分段、次级卡片）比页面底色还「艳」，和旁边的 --panel(#fbfbf7) 并排时
+     明显一块发绿、一块发白，看着像两套配色。
+     现保持色相（仍偏绿，跟随主题性格），只把 chroma 压到与 --bg 同级(4)，
+     凹陷关系改由**亮度差**表达（--bg 更亮、muted 略暗），不再靠饱和度。 */
+  --bg: #f5f6f2; --panel: #fbfbf7; --panel-strong: #ffffff; --panel-muted: #edefeb;
+  --ink: #27302a; --ink-soft: #747b70; --ink-muted: #92988d;
+  --line: #d9ded0; --line-strong: #b8c2ae;
+  --accent: #426b57; --accent-strong: #355744; --accent-soft: rgba(66, 107, 87, 0.1);
+  --on-accent: #ffffff;
+  --green: #477a45; --green-dot: #4f9d5d; --red: #a5483d; --red-soft: rgba(165, 72, 61, 0.08);
+  --amber: #b77935; --amber-soft: rgba(183, 121, 53, 0.1); --warning: #b77935;
+  --shell: #0f1310; --shell-soft: #171c18; --shell-ink: #d6ddd8; --shell-mut: #6d7a71;
+  --sidebar-bg: #fbfbf7; --sidebar-line: #d9ded0;
+  --on-ink: #ffffff; --dot-idle: #c2c9b8;
+  --shadow-sm: 0 2px 8px rgba(39, 48, 42, 0.06);
+}
+
+.theme-modern.ui-theme-graphite {
+  --bg: #171a19; --panel: #202521; --panel-strong: #252b27; --panel-muted: #2b2e2c;
+  --ink: #e7ebe6; --ink-soft: #a7b0a8; --ink-muted: #7f8981;
+  --line: #39433b; --line-strong: #59665c;
+  --accent: #73b59a; --accent-strong: color-mix(in srgb, #73b59a 82%, #ffffff); --accent-soft: rgba(115, 181, 154, 0.16);
+  --on-accent: #141414;
+  --green: #7fcf91; --green-dot: #7fcf91; --red: #d36c7b; --red-soft: rgba(211, 108, 123, 0.16);
+  --amber: #d49a51; --amber-soft: rgba(212, 154, 81, 0.16); --warning: #d49a51;
+  --shell: #0d100e; --shell-soft: #141816; --shell-ink: #d6ddd8; --shell-mut: #6d7a71;
+  --sidebar-bg: #202521; --sidebar-line: #39433b;
+  --on-ink: #171a19; --dot-idle: #59665c;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+/* ============================================================
+   背景层（独立于主题的一层；ui-bg-fancy = 非纯色 → 面板半透明 + 毛玻璃）
+   纹理色用 color-mix(var(--ink)) 派生 → 同一条规则同时适配浅/深主题。
+   ============================================================ */
+
+.theme-modern.ui-bg-aurora {
+  background:
+    radial-gradient(120% 90% at 14% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 52%),
+    radial-gradient(100% 80% at 96% 6%, color-mix(in srgb, #8b5cf6 10%, transparent), transparent 50%),
+    var(--bg);
+}
+
+.theme-modern.ui-bg-linear {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 12%, var(--bg)),
+    color-mix(in srgb, var(--accent) 4%, var(--bg)) 55%,
+    var(--bg)
+  );
+}
+
+.theme-modern.ui-bg-grid {
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.theme-modern.ui-bg-dots {
+  background-color: var(--bg);
+  background-image: radial-gradient(color-mix(in srgb, var(--ink) 14%, transparent) 1.4px, transparent 1.4px);
+  background-size: 15px 15px;
+}
+
+.theme-modern.ui-bg-diag {
+  background-color: var(--bg);
+  background-image: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--ink) 7%, transparent) 0 1px,
+    transparent 1px 13px
+  );
+}
+
+.theme-modern.ui-bg-noise {
+  background-color: var(--bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
+}
+.theme-modern.ui-theme-carbon.ui-bg-noise,
+.theme-modern.ui-theme-slate.ui-bg-noise,
+.theme-modern.ui-theme-espresso.ui-bg-noise,
+.theme-modern.ui-theme-ink.ui-bg-noise {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.07'/%3E%3C/svg%3E");
+}
+
+.theme-modern.ui-bg-image {
+  /* 图片背景：白纱遮罩强度由设置中心「遮罩亮度」滑杆驱动
+     （App 写入 --custom-image-overlay-alpha，0..0.9，默认 0.3）。
+     系数 1.13 / 0.6 使默认 0.3 时与原固定值 0.34 / 0.2 视觉一致 → 接线不改变默认观感。 */
+  background:
+    linear-gradient(135deg,
+      rgba(248, 250, 252, calc(var(--custom-image-overlay-alpha, 0.3) * 1.13)),
+      rgba(255, 255, 255, calc(var(--custom-image-overlay-alpha, 0.3) * 0.6))),
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.22), transparent 34%),
+    radial-gradient(circle at 88% 10%, rgba(15, 23, 42, 0.1), transparent 30%),
+    var(--custom-background-image, none),
+    var(--bg);
+  background-attachment: fixed;
+  background-position: center;
+  background-size: cover;
+}
+.theme-modern.ui-theme-carbon.ui-bg-image,
+.theme-modern.ui-theme-slate.ui-bg-image,
+.theme-modern.ui-theme-espresso.ui-bg-image,
+.theme-modern.ui-theme-ink.ui-bg-image {
+  /* 深色主题：黑纱遮罩同样跟随「遮罩亮度」滑杆
+     （系数 1.73 / 1.0 使默认 0.3 时与原固定值 0.52 / 0.3 一致） */
+  background:
+    linear-gradient(135deg,
+      rgba(10, 10, 12, calc(var(--custom-image-overlay-alpha, 0.3) * 1.73)),
+      rgba(10, 10, 12, calc(var(--custom-image-overlay-alpha, 0.3) * 1.0))),
+    radial-gradient(circle at 18% 12%, rgba(0, 0, 0, 0.3), transparent 34%),
+    var(--custom-background-image, none),
+    var(--bg);
+  background-attachment: fixed;
+  background-position: center;
+  background-size: cover;
+}
+
+/* 非纯色背景：主面板 / 侧栏 / 工具栏 / 工作区 / 高级面板 → 半透明 + 毛玻璃 */
+.theme-modern.ui-bg-fancy .main-panel,
+.theme-modern.ui-bg-fancy .main-panel.main-panel {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--panel-muted) 44%, transparent), color-mix(in srgb, var(--panel) 46%, transparent));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+/* 侧栏（服务器树）保持实底：参考 VRC 服务器树 —— 树区为平面实色、不透视背景层渐变。
+   用户反馈 2026-10-16：「渐变色看着太花了」——aurora 等背景层的蓝紫光晕透过半透明
+   侧栏（原 62% panel + 毛玻璃）形成一层彩色雾气，是「花」的主因。
+   仅侧栏退出半透明组；工具栏/工作区仍保留毛玻璃（内容区透背景属预期）。 */
+.theme-modern.ui-bg-fancy .sidebar-panel {
+  background: var(--panel);
+  border-color: var(--line);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.theme-modern.ui-bg-fancy .toolbar-panel,
+.theme-modern.ui-bg-fancy .workspace-panel,
+.theme-modern.ui-bg-fancy .advanced-panel {
+  background: color-mix(in srgb, var(--panel) 62%, transparent);
+  border-color: var(--line);
+  backdrop-filter: blur(16px) saturate(1.05);
+  -webkit-backdrop-filter: blur(16px) saturate(1.05);
+}
+
+/* 毛玻璃背景下设置弹窗的背板与壳 */
+.theme-modern.ui-bg-fancy .settings-modal-backdrop {
+  background: color-mix(in srgb, var(--bg) 28%, rgba(15, 23, 42, 0.26) 72%);
+}
+.theme-modern.ui-bg-fancy .settings-modal-shell {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--panel) 94%, transparent), color-mix(in srgb, var(--panel-muted) 42%, var(--panel) 58%));
+  border-color: var(--line);
+}
+.theme-modern.ui-bg-image .settings-modal-shell {
+  background:
+    radial-gradient(circle at 12% 8%, color-mix(in srgb, var(--accent-soft) 60%, transparent), transparent 34%),
+    linear-gradient(180deg, color-mix(in srgb, var(--panel-strong) 88%, transparent), color-mix(in srgb, var(--panel-muted) 76%, transparent));
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+.theme-modern.ui-bg-image .settings-modal-backdrop {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.22), rgba(15, 23, 42, 0.08)), rgba(255, 255, 255, 0.16);
+}
+.theme-modern.ui-theme-carbon.ui-bg-image .settings-modal-backdrop,
+.theme-modern.ui-theme-slate.ui-bg-image .settings-modal-backdrop,
+.theme-modern.ui-theme-espresso.ui-bg-image .settings-modal-backdrop,
+.theme-modern.ui-theme-ink.ui-bg-image .settings-modal-backdrop {
+  background: linear-gradient(135deg, rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.2));
+}
+
+.theme-modern.pip-standalone {
+  background: var(--log-viewer-background, var(--shell));
+}
+
+.theme-modern.pip-standalone .shell-layout,
+.theme-modern.pip-standalone .main-panel,
+.theme-modern.pip-standalone .workspace-panel,
+.theme-modern.pip-standalone .advanced-panel {
+  background: var(--log-viewer-background, var(--shell));
+}
+
+.theme-modern.pip-terminal-standalone,
+.theme-modern.pip-terminal-standalone .shell-layout,
+.theme-modern.pip-terminal-standalone .main-panel {
+  background: var(--terminal-background, var(--shell));
+}
+
+/* --- 2. Flex 流式骨架 --- */
+.theme-modern .app-shell { padding: 0; }
+
+.theme-modern .shell-layout {
+  display: flex;
+  height: 100vh;
+}
+
+.theme-modern .sidebar-panel {
+  flex: 0 0 240px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--sidebar-line);
+  padding: 0;
+  gap: 0;
+  border-radius: 0;
+  box-shadow: none;
+  border-top: none;
+  border-bottom: none;
+  border-left: none;
+}
+
+.theme-modern .main-panel,
+.theme-modern .main-panel.main-panel {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--bg);
+  border-radius: 0;
+  overflow: hidden;
+  box-shadow: none;
+  margin: 0;
+}
+
+/* --- 3. 面板容器重置 --- */
+.theme-modern .sidebar-panel,
+.theme-modern .toolbar-panel,
+.theme-modern .workspace-panel,
+.theme-modern .advanced-panel {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.theme-modern .sidebar-panel {
+  border-right: 1px solid var(--sidebar-line);
+}
+
+.theme-modern .toolbar-panel,
+.theme-modern .workspace-panel,
+.theme-modern .advanced-panel {
+  padding: 0;
+  gap: 0;
+  background: var(--panel);
+}
+
+/* --- 4. 侧边栏（浅色） --- */
+.theme-modern .sidebar-head {
+  padding: 16px 16px 12px;
+  gap: 6px;
+  border-bottom: 1px solid var(--sidebar-line);
+}
+
+/* mac 沉浸式：按钮行与红绿灯（系统默认位置，实测圆心 ≈19.5）垂直居中，见 styles-sidebar-toolbar.css */
+.theme-modern.electron-macos-immersive .sidebar-head {
+  padding-top: 7px;
+}
+
+.theme-modern .sidebar-head-row { gap: 8px; }
+
+.theme-modern.electron-macos-immersive .sidebar-head-row {
+  align-items: center;
+  row-gap: 8px;
+}
+
+.theme-modern.electron-macos-immersive .sidebar-head-title {
+  padding-left: 0;
+}
+
+.theme-modern .sidebar-head .eyebrow {
+  color: var(--ink-muted);
+}
+
+.theme-modern .sidebar-head .icon-button {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  border-radius: var(--r-m);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink-soft);
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+}
+
+.theme-modern .sidebar-head .icon-button:hover {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--ink);
+}
+
+.theme-modern .topbar-title {
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+
+.theme-modern .panel-head h2 {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.theme-modern .pane-section {
+  padding: 10px 16px;
+  gap: 8px;
+  /* 分隔线软化（2026-10-21）：混入侧栏面板色降低对比，与主区两条线一致 */
+  border-bottom: 1px solid color-mix(in srgb, var(--sidebar-line) 60%, var(--sidebar-bg));
+  flex-shrink: 0;
+}
+
+.theme-modern .pane-title,
+.theme-modern .pane-title-row strong {
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  color: var(--ink-soft);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.theme-modern .pane-title-row span {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+/* 搜索框（chrome v1 定稿 2026-11-02）：四边框保留、背景透明与服务器树同底，
+   内嵌细描边 🔍 前缀（.search-wrap，结构见 SidebarPanel.tsx）；过滤本就是输入即过滤，无按钮。
+   演变史：2026-10-28 曾定「浅灰底标识可输入区」→ 2026-11-02 用户裁决「只不要背景色」
+   （灰底与树白底异色才是原不满意点）；!important 仍需钉住（下方通用规则特异性更高）。 */
+.theme-modern .sidebar-panel .pane-section input,
+.theme-modern .pane-section input {
+  font-size: var(--fs-xs);
+  background: transparent !important;
+  border: 1px solid var(--line) !important;
+  box-shadow: none !important;
+  color: var(--ink);
+  border-radius: 7px;
+  padding: 0 10px;
+  height: 28px;
+  /* 2026-10-23 修复「输入框太贴右侧、没有呼吸间距」：
+     .pane-section 是 display:grid，但 input 自身有 HTML 默认内在宽度
+     （size≈20ch ≈ 165px），窄侧栏（Windows 1280 窗口下侧栏仅 200px）里
+     它不会自动吃掉整行，右侧留白与左侧不对称、文字区贴到框右缘。
+     这里显式撑满可用宽度（减去 pane-section 的左右 16px 内边距），
+     左右呼吸由 pane-section padding 统一承担，两侧对称。 */
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+/* 内嵌图标 wrapper：边框在 wrapper 上（放大镜在框内），input 退为框内透明底
+   （2026-11-02 实测反馈：边框留在 input 上时放大镜会被排到框外） */
+.theme-modern .sidebar-panel .pane-section .search-wrap,
+.theme-modern .pane-section .search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line) !important;
+  border-radius: 7px;
+  background: transparent !important;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.theme-modern .sidebar-panel .pane-section .search-wrap:focus-within,
+.theme-modern .pane-section .search-wrap:focus-within {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px var(--accent-soft) !important;
+}
+.theme-modern .sidebar-panel .pane-section .search-wrap .search-wrap-icon,
+.theme-modern .pane-section .search-wrap .search-wrap-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--ink-muted);
+}
+.theme-modern .sidebar-panel .pane-section .search-wrap input,
+.theme-modern .pane-section .search-wrap input {
+  width: auto;
+  flex: 1 1 0%;
+  min-width: 0;
+  height: 26px;
+  padding: 0;
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+.theme-modern .sidebar-panel .pane-section .search-wrap input:focus,
+.theme-modern .pane-section .search-wrap input:focus {
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+.theme-modern .pane-section input::placeholder {
+  color: var(--ink-muted);
+}
+
+/* 聚焦态：无边框方案下不再改 border（宽度为 0 时改色的意义不大），
+   统一用一圈柔和的 accent 光环 + 淡底提亮来指示焦点。
+   2026-10-28：用户反馈「边框有点粗、有阴影」，聚焦时也不该出现硬描边。 */
+/* 聚焦：边框转为 accent 色 + 一圈柔和光环，底色微提亮。 */
+.theme-modern .pane-section input:focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px var(--accent-soft) !important;
+  background: transparent !important;
+  outline: none;
+}
+
+/* --- 5. 服务器列表 --- */
+.theme-modern .server-groups {
+  /* 水平内边距与搜索区 .pane-section（16px）对齐（2026-10-23 用户反馈
+     「输入框左右边距跟服务器选中的背景不一样宽、不整齐」）：
+     原为 8px，导致搜索框左缘比服务器行的选中底色再往内缩 8px，两级错位。
+     统一 16px 后，输入框、选中行底色、标题三者左/右缘完全对齐。
+     行的文字缩进由 .server-item 自身的水平 padding 承担，见 theme-modern-v2.css。 */
+  padding: 8px 16px;
+  gap: 2px;
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.theme-modern .server-group { gap: 0; }
+
+.theme-modern .server-group-title {
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  color: var(--ink-muted);
+  padding: 12px 8px 4px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  border-bottom: none;
+  letter-spacing: 0;
+  text-transform: none;
+  /* chrome v1 定稿 2026-11-02：组头右侧组内计数 */
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.theme-modern .server-group-title .server-group-count {
+  font-family: var(--mono);
+  font-size: 10px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+.theme-modern .server-list { gap: 1px; }
+
+.theme-modern .server-item-wrap {
+  border-radius: 9px;
+}
+
+.theme-modern .server-item {
+  border: none;
+  border-radius: var(--r-m);
+  background: transparent;
+  padding: 8px 12px 8px 24px;
+  gap: 4px;
+  min-height: 42px;
+  transition: background 120ms ease, box-shadow 120ms ease;
+  position: relative;
+}
+
+.theme-modern .server-item-wrap:hover {
+  background: rgba(0, 0, 0, 0.025);
+}
+
+.theme-modern .server-item-wrap:hover .server-item,
+.theme-modern .server-item-wrap-active .server-item {
+  background: transparent !important;
+}
+
+.theme-modern .server-item-quick-actions {
+  padding-right: 4px;
+  right: 8px;
+  padding-left: 18px;
+  background: linear-gradient(90deg, transparent, var(--panel-muted) 26%, var(--panel-muted));
+  border-radius: var(--r-m);
+}
+
+.theme-modern .server-item-mini-action {
+  min-width: 34px;
+  min-height: 24px;
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.theme-modern .server-item-mini-action:hover:not(:disabled) {
+  border-color: var(--line);
+  background: var(--panel-strong);
+  color: var(--accent);
+  filter: none;
+}
+
+.theme-modern .server-item-mini-danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--red) 18%, transparent);
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.theme-modern .server-item:hover {
+  background: rgba(0, 0, 0, 0.03) !important;
+  filter: none !important;
+}
+
+.theme-modern .server-item:active {
+  background: rgba(0, 0, 0, 0.05) !important;
+}
+
+.theme-modern .server-item-active {
+  background: var(--panel-muted) !important;
+  border: none;
+  border-left: 2px solid var(--ink);
+  padding-left: 22px;
+  filter: none !important;
+}
+
+.theme-modern .server-item-active:hover {
+  background: rgba(0, 0, 0, 0.06) !important;
+}
+
+.theme-modern .server-item strong {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+.theme-modern .server-item-active strong {
+  /* chrome v1 定稿 2026-11-02：选中行名字 accent（随主题），底色 accent-soft 不变 */
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.theme-modern .server-item span {
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
+}
+
+.theme-modern .server-item-meta {
+  border-left: none;
+  padding-left: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+  transition: opacity 150ms ease;
+}
+
+.theme-modern .server-item:hover .server-item-meta {
+  opacity: 1;
+}
+
+.theme-modern .server-item-active .server-item-meta {
+  opacity: 1;
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.theme-modern .server-status-dot {
+  left: 8px;
+  width: 5px;
+  height: 5px;
+  box-shadow: none;
+  transition: background 200ms ease, box-shadow 200ms ease;
+}
+
+.theme-modern .server-status-dot.dot-idle {
+  background: #c8cdd5;
+}
+
+.theme-modern .server-status-dot.dot-connected {
+  background: #22c55e;
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.5);
+}
+
+.theme-modern .server-status-dot.dot-pending {
+  background: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.15);
+}
+
+/* --- 6. 连接概览 & 操作记录 --- */
+.theme-modern .compact-connection-card {
+  display: none;
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--sidebar-line);
+  gap: 6px;
+  background: transparent;
+}
+
+.theme-modern .compact-connection-card .pane-title {
+  color: var(--ink-muted);
+}
+
+.theme-modern .compact-activity-panel {
+  margin: 0;
+  padding: 2px 10px 14px;
+  border-top: none;
+  box-shadow: inset 0 1px 0 var(--sidebar-line);
+  gap: 4px;
+  background: transparent;
+  min-height: 0;
+  grid-template-rows: 12px 32px minmax(0, 1fr);
+}
+
+.theme-modern .compact-activity-panel .pane-title-row {
+  min-height: 32px;
+  padding: 0 0 0 6px;
+  align-items: center;
+}
+
+.theme-modern .compact-activity-panel .pane-title-row .pane-title {
+  color: var(--ink-soft);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.theme-modern .compact-activity-panel .pane-title-row span {
+  color: var(--ink-muted);
+  font-size: var(--fs-2xs);
+  line-height: 1;
+}
+
+.theme-modern .status-row { gap: 8px; }
+
+.theme-modern .status-row span {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.theme-modern .status-row strong {
+  font-size: var(--fs-xs);
+  color: var(--ink);
+}
+
+.theme-modern .activity-block {
+  display: none;
+}
+
+.theme-modern .activity-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+  overflow-y: auto;
+  border-radius: var(--r-s);
+  background: rgba(0, 0, 0, 0.02);
+  border: 1px solid var(--line);
+  padding: 4px 0;
+}
+
+.theme-modern .compact-activity-log-list {
+  max-height: none;
+}
+
+.theme-modern .activity-panel-resizer {
+  height: 12px;
+}
+
+.theme-modern .activity-panel-resizer::before {
+  left: 50%;
+  right: auto;
+  top: 5px;
+  width: 38px;
+  height: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--line-strong) 72%, white 28%);
+  transform: translateX(-50%);
+}
+
+.theme-modern .activity-log-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 10px;
+  font-size: var(--fs-2xs);
+  line-height: 1.5;
+  color: var(--ink-soft);
+  transition: background 100ms ease;
+}
+
+.theme-modern .activity-log-line:hover {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.theme-modern .activity-log-time {
+  flex-shrink: 0;
+  font-family: "Geist Mono", "SFMono-Regular", "Consolas", monospace;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  opacity: 0.6;
+}
+
+.theme-modern .activity-log-msg {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* --- 7. 输入框 ---
+   统一走控件 token（--ctl-*）与主题色 token，禁止裸值。
+   对齐原型 .input（prototype.html 第 57 行）：高 28 / 白底 / 1px var(--line) / r6 / padding 0 10px。
+   排除特殊类型（滑杆 / 取色 / 复选 / 单选 / 文件 / 按钮型 input），
+   它们不是「文本框」，不应被套上高度与边框。
+   注意：排除列表必须包在 :where() 里——若直接写成 :not() 链，
+   每个属性选择器都会抬高优先级（合计约 0,9,1），把所有
+   「带前图标输入框留 padding-left」的场景规则全部压掉，导致图标与文字重叠。 */
+.theme-modern input:where(:not([type="range"], [type="color"], [type="checkbox"], [type="radio"], [type="file"], [type="image"], [type="submit"], [type="button"], [type="reset"])),
+.theme-modern select,
+.theme-modern textarea {
+  height: var(--ctl-h);
+  padding: 0 10px;
+  border-radius: var(--ctl-radius);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: var(--fs-xs);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.theme-modern input:where(:not([type="range"], [type="color"], [type="checkbox"], [type="radio"], [type="file"], [type="image"], [type="submit"], [type="button"], [type="reset"])):focus,
+.theme-modern select:focus,
+.theme-modern textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  outline: none;
+}
+
+/* 单行输入框 / 下拉：行高与控件高度对齐，让文字几何居中（2026-10-23 用户反馈
+   「input 等占位符内容不是垂直居中的」）。
+   根因不是盒模型没居中 —— 无需改 padding/height：line-height:normal 时行盒高度
+   由字体度量决定，中文字形上伸部比下伸部长，实测基线偏上：
+   框内 553..578 而墨迹 558..570，上留 5px / 下留 8px（-3px，肉眼即「贴顶」）。
+   把行高显式设为控件高度后实测 6px/7px，与英文输入表现一致（中英文差 2px → 0）。
+   ⚠️ 只作用于 input/select：textarea 是多行，行高必须由内容决定，
+      套用固定值会让换行间距变成 28px。 */
+.theme-modern input:where(:not([type="range"], [type="color"], [type="checkbox"], [type="radio"], [type="file"], [type="image"], [type="submit"], [type="button"], [type="reset"])),
+.theme-modern select {
+  line-height: var(--ctl-h);
+}
+
+/* 占位符统一走「次要文字」令牌（2026-10-23 用户反馈「颜色也不对吧，这么深色」）。
+   根因：全项目 15 条 ::placeholder 规则都是按具体组件零散写的（命令栏 / 实时过滤 /
+   预览搜索 / AI 输入等），设置中心与其它通用输入框一条都没覆盖，
+   于是落回浏览器 UA 默认色 #757575 —— 比 --ink-muted(#8f8f8f) 更深，
+   读起来像已填内容而不是「提示」。这里补一条全局兜底。
+
+   ⚠️ 特异性必须压到最低（0,0,1），否则会盖掉深色面上的浅色占位符：
+   本文件的加载顺序在 styles-tsc.css / align-s5-terminal.css 之后，
+   若写成 `.theme-modern input::placeholder`（0,1,1），就会与
+   `.tsc-textarea::placeholder`（0,1,1）打平并按「后写的赢」压掉它，
+   把终端 AI 输入框的淡蓝 #bfdbfe5c 变成灰色（实测踩到过）。
+   故整条选择器包进 :where() —— 内部一律不计特异性，只剩 ::placeholder 的 (0,0,1)，
+   任何组件级规则（≥ (0,1,1)）都能正常覆盖，UA 默认样式则仍被我方盖过。
+   opacity:1 同理 —— Firefox 默认给 ::placeholder 加 0.54 透明度，
+   不写这句会让令牌色在 Firefox 里再淡一层、与 Chrome 不一致。 */
+:where(.theme-modern) :where(input, textarea)::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+
+.theme-modern textarea {
+  height: auto;
+  padding: 6px 10px;
+}
+
+.theme-modern .command-input { height: 32px; }
+
+.theme-modern .command-input-keyword {
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  /* recon S1-22：原型工具栏搜索框 = .input（高 28 / 白底 / 1px 边框 / r6，
+     prototype.html 第 57 / 405 行），此前误做成灰底无边框 r8 高 30。
+     2026-10-25 用户要求：整行控件统一 32px（tab 容器 38 = 2px padding + 1px 边框
+     ×2 + 32px 内容；主搜索框、过滤框、图标按钮同为 32px 内容高），故此处 28 → 32。
+     圆角 2026-11-09 回归规范刻度 --r-s = 6px（用户决定「搜索框统一 6px」）。
+     注：在主界面的检索组里，本输入框是组内「透明的底」，实际可见的外圈圆角
+     由 .toolbar-search-row 承担；此值服务于它独立出现的场景（PiP / 窄窗）。 */
+  height: 32px;
+  border: 1px solid var(--line) !important;
+  background: var(--panel) !important;
+  border-radius: var(--r-s) !important;
+}
+
+.theme-modern .command-input-keyword:focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  background: var(--panel) !important;
+}
+
+.theme-modern .command-input-file {
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
+  background: var(--panel-muted);
+}
+
+.theme-modern label {
+  font-size: var(--fs-2xs);
+  color: var(--ink-soft);
+  gap: 4px;
+}
+
+/* --- 8. 按钮 ---
+   默认按钮 = 原型 .btn（白底 + 1px 描边 + 深字），走 --ctl-* 与主题色 token。
+   ① 此前硬编码 background:#171717（黑底白字），使未定义样式的按钮全落成黑按钮，
+      与 accent 蓝主按钮并存 → 「有黑有蓝」。现改为跟随主题 token。
+   ② 选择器用 :where(.theme-modern) button（特异性 0,0,1），仅作「默认值」：
+      任何组件自己的类规则（.ghost-button / .archive-preview-row / …）都能覆盖它。
+      此前写死为 `.theme-modern button`（0,1,1），反而压过 .archive-preview-row 等
+      （0,1,0）扁平按钮规则，把整行按钮刷成默认色 —— 本次一并修正。 */
+:where(.theme-modern) button {
+  border: 1px solid var(--line);
+  border-radius: var(--ctl-radius);
+  height: var(--ctl-h);
+  padding: 0 var(--ctl-pad-x);
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 500;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  transition: background 120ms ease, box-shadow 120ms ease, color 120ms ease, border-color 120ms ease;
+  box-shadow: none;
+}
+
+:where(.theme-modern) button:hover:not(:disabled) {
+  background: var(--panel-muted);
+}
+
+:where(.theme-modern) button:active:not(:disabled):not(.file-row) {
+  transform: none;
+}
+
+:where(.theme-modern) button:disabled {
+  opacity: 0.45;
+}
+
+.theme-modern button:active:not(:disabled):not(.file-row) {
+  transform: none;
+}
+
+.theme-modern button:disabled {
+  opacity: 0.45;
+}
+
+.theme-modern .ghost-button {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+/* 旧 hover（panel-muted + line-strong）已废弃：统一收口到 theme-modern-v2.css §1
+   的 accent-soft / accent 26% 描边主题联动 hover，避免旧规则以更高优先级压住新规格。 */
+
+.theme-modern .secondary-button {
+  background: var(--accent);
+}
+
+.theme-modern .secondary-button:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+
+/* 图标按钮统一规格（对齐原型 .btn.icon）：28×28 正方形 / 圆角 --r-m / 图标 14。
+   hover 跟随主题（accent-soft 底），文字加深；过渡与 .btn 一致 150ms。 */
+.theme-modern .icon-button {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  border-radius: var(--r-m);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--ink-soft);
+  box-shadow: none;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.theme-modern .icon-button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.theme-modern .ghost-button.icon-button {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.theme-modern .btn-highlight-active {
+  background: rgba(220, 38, 38, 0.12) !important;
+  color: #ef4444 !important;
+}
+
+.theme-modern .btn-highlight-active svg {
+  opacity: 1;
+  filter: drop-shadow(0 0 3px rgba(239, 68, 68, 0.38));
+}
+
+.theme-modern .icon-button svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: currentColor;
+  stroke: currentColor;
+}
+
+/* 呼吸与统一按钮系统一致（0 12px）。
+   2026-10-25：高度 28 → 32px，与工具栏其它控件（主搜索框 32 / 视图切换 32 /
+   过滤框 32 / 图标按钮 32）齐平。用户反馈「检索按钮为什么高度不是 32px」。
+   改为弹性盒子形态（用户要求「咋不改成弹性盒子，最高 32px」）：
+   - display:inline-flex + align/justify center：内容（含 spinner、进度文字）
+     始终在盒内垂直居中，不靠行高凑；
+   - max-height:32px 封顶：内部若有边框/内边距叠加也不会超过 32px；
+   - box-sizing:border-box：边框与内边距计入 32px 之内（全局 * 已有此规则，
+     这里显式声明，防某处 reset 把它改回 content-box 时高度又涨 2px）。 */
+.theme-modern .slim-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 32px;
+  min-height: 32px;
+  max-height: 32px;
+  padding: 0 12px;
+}
+
+/* Electron immersive titlebar: handled via inline styles in App.tsx */
+
+/* --- 9. 工具栏（flex 流式） --- */
+.theme-modern .toolbar-panel {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  gap: 8px;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+
+/* 工具栏单行纪律（2026-10-25，用 !important 收口）
+   背景：styles-sidepanel.css 的 `@container slc-sp (max-width:559.9px)` 移动档里
+   有多条 `flex-wrap: wrap`。该容器只在**侧栏宿主**上定义；桌面窗口没有 slc-sp
+   容器上下文 → 浏览器按规范退化为**视口宽度**判定，于是窗口 <560px 时这些
+   移动档规则会在桌面误命中，把工具栏/搜索行改回 wrap，按钮又换行。
+   实测：窗口 340px 时 .toolbar-commandbar 的 flex-wrap 被改成 wrap。
+   这里显式钉死 nowrap（用户要求「尽量不换行，除非小到不能再小」），
+   极小宽度由 overflow-x:auto 横向滚动兜底，而不是纵向堆叠。 */
+.theme-modern .toolbar-commandbar {
+  container-type: inline-size;
+  container-name: slc-toolbar;
+  display: flex;
+  flex-wrap: nowrap !important;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.theme-modern .toolbar-commandbar::-webkit-scrollbar {
+  display: none;
+}
+
+.theme-modern .toolbar-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 3;
+  padding: 3px;
+  border-radius: var(--r-l);
+  background: var(--panel-muted);
+  pointer-events: auto;
+}
+
+.theme-modern .toolbar-view-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  min-width: 74px;
+  min-height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--r-m);
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 120ms ease, box-shadow 120ms ease;
+}
+
+.theme-modern .toolbar-view-switch-btn:hover:not(:disabled) {
+  color: var(--accent);
+  background: transparent;
+}
+
+.theme-modern .toolbar-view-switch-btn.is-active {
+  color: var(--ink);
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.theme-modern .toolbar-view-switch-btn.is-active:hover:not(:disabled) {
+  color: var(--accent);
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.theme-modern .toolbar-view-switch-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.theme-modern .toolbar-search-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  /* 2026-10-25：flex 1 0 auto → 0 0 auto。
+     动作组是固定宽的图标按钮集合，不该参与「抢宽度」：原来的 flex-grow:1
+     会让它在宽屏时把空白都吃掉，窄屏时又不收缩（flex-shrink:0），
+     两头都不合适。改 0 0 auto 后它恒为本征宽度，剩余空间全交给搜索行分配。 */
+  flex: 0 0 auto;
+  justify-content: flex-end;
+}
+
+/* 检索工具栏这一排控件统一 32px（2026-10-25）。
+   行内成员：主搜索框 32 / 「检索」32（.slim-button）/ LIVE 等文字按钮 32
+   （.toolbar-action-button）/ 纯图标按钮（置顶、录制、⋯）。
+   最后这组此前仍走通用 `.theme-modern .icon-button { height: 28px }`，
+   于是同一排里图标按钮比两侧矮 4px，看着参差。
+   这里只对「检索工具栏内」的图标按钮提权，不动全局 .icon-button
+   （侧栏头、对话框、传输记录等处仍是 28px，各有各的版式节奏）。 */
+.theme-modern .toolbar-search-actions .icon-button {
+  height: 32px;
+}
+
+/* 窄屏图标化（2026-10-25，用户要求）：
+   「小到一定程度之后，按钮直接 icon 化，去掉文字即可，尽量不换行」。
+   LIVE / 置顶 / 录制 三个按钮结构统一 = <svg> + <span>文字</span>，
+   窄屏下隐藏 span，只留图标，按钮自动收成方形，腾出的宽度还给输入框，
+   因此能更晚才需要换行。
+   ⚠️ 用 @container（工具栏自身宽度）而不是 @media（窗口宽度）：窗口 1200px
+   但侧栏加宽 / 面板内边距变化时，可用宽度差异很大，按窗口判定会误判。
+   为什么用 CSS 而不是 JS 断点：避免 React 重渲染，也避免拖拽窗口时抖动。 */
+@container slc-toolbar (max-width: 860px) {
+  .theme-modern .toolbar-search-actions .toolbar-action-button > span {
+    display: none;
+  }
+  /* 图标化后按钮改为等宽方形，避免残留左右文字内边距导致视觉偏大 */
+  .theme-modern .toolbar-search-actions .toolbar-action-button {
+    width: 32px;
+    min-width: 32px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+  }
+  /* 隐藏文字后 title 成为唯一语义来源，各按钮均已设置 */
+}
+
+.theme-modern .toolbar-search-row {
+  display: flex;
+  /* 同 toolbar-commandbar：styles-sidepanel.css 的 @container slc-sp(<560)
+     移动档会给 .toolbar-search-row 设 flex-wrap:wrap，桌面窗口 <560 时误命中，
+     导致「检索」按钮落到输入框下一行。这里钉死单行。 */
+  flex-wrap: nowrap !important;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.theme-modern .toolbar-search-row .command-input-keyword {
+  flex: 1 1 0%;
+  /* 2026-10-25：100 → 72px。窄屏下输入框要能继续收窄来给按钮让位
+     （用户反馈「小屏检索后按钮自己换行了，不应该压缩输入框宽度吗」）。
+     72px 约可显示 5~6 个汉字，再窄就没法确认输入内容，故保留这个下限。 */
+  min-width: 72px;
+}
+
+.theme-modern .toolbar-action-button {
+  /* 对齐统一按钮系统：高 28 / 呼吸 12 / 圆角 4 / 过渡 150ms 四属性。
+     圆角 2026-10-25 由 var(--r-m)=8px 改为固定 4px（用户反馈「按钮圆角统一改为
+     4px，别太大」；当时只改了输入框没改按钮，本轮补齐）。
+     同时高度提到 32px，与同行主搜索框 / 文件过滤框 / 图标按钮等高。 */
+  min-height: 32px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  gap: 6px;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  box-shadow: none;
+}
+
+.theme-modern .toolbar-action-button:hover:not(:disabled) {
+  background: var(--panel-muted);
+  border-color: var(--line-strong);
+  filter: none;
+}
+
+.theme-modern .toolbar-action-button svg {
+  width: 13px;
+  height: 13px;
+  opacity: 0.55;
+}
+
+.theme-modern .toolbar-tabs,
+.theme-modern .result-tab-strip {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  gap: 2px;
+}
+
+.theme-modern .toolbar-tabs .ghost-button {
+  min-height: 32px;
+  padding: 5px 16px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--ink-muted);
+  box-shadow: none;
+  transition: background 120ms ease, color 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
+}
+
+.theme-modern .toolbar-tabs .ghost-button:hover:not(:disabled):not(.tab-active) {
+  color: var(--ink-soft);
+  background: rgba(0, 0, 0, 0.03);
+  border: none;
+}
+
+.theme-modern .toolbar-tabs .tab-active {
+  background: #171717;
+  color: #ffffff;
+  border: none;
+  border-top: none;
+  box-shadow: none;
+  font-weight: 500;
+}
+
+.theme-modern .toolbar-toggle {
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--panel);
+  box-shadow: none;
+  color: var(--ink-soft);
+  font-size: var(--fs-xs);
+  gap: 4px;
+}
+
+.theme-modern .toolbar-toggle:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.theme-modern .toolbar-hint,
+.theme-modern .toolbar-summary {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.theme-modern .toolbar-inline,
+.theme-modern .action-cluster,
+.theme-modern .preset-strip,
+.theme-modern .inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.theme-modern .toolbar-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+/* --- 10. 按钮重置 --- */
+.theme-modern .result-tab-main,
+.theme-modern .result-tab-close {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.theme-modern .breadcrumb-button {
+  background: var(--panel);
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  box-shadow: none;
+}
+
+.theme-modern .breadcrumb-button:hover:not(:disabled) {
+  background: var(--panel-muted);
+}
+
+/* --- 11. 标签页 --- */
+.theme-modern .result-tab-chip {
+  border-radius: var(--r-m);
+  border: 1px solid color-mix(in srgb, var(--line) 82%, #ffffff 18%);
+  background: color-mix(in srgb, var(--panel) 88%, #ffffff 12%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.theme-modern .result-tab-chip-active {
+  background: #171717;
+  border-color: #171717;
+  box-shadow: none;
+}
+
+.theme-modern .result-tab-main {
+  padding: 4px 10px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--ink-muted);
+  border-radius: var(--r-m);
+  cursor: pointer;
+  transform: none;
+  transition: none;
+}
+
+.theme-modern .result-tab-chip-active .result-tab-main {
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.theme-modern .result-tab-chip-active .result-tab-close {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.theme-modern .result-tab-close {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-s);
+  font-size: var(--fs-2xs);
+  cursor: pointer;
+  transform: none;
+  transition: none;
+}
+
+.theme-modern .result-tab-main:active:not(:disabled),
+.theme-modern .result-tab-close:active:not(:disabled) {
+  transform: none;
+}
+
+.theme-modern .result-tab-close:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.theme-modern .result-tab-chip:hover:not(.result-tab-chip-active) {
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--line) 74%);
+  background: color-mix(in srgb, var(--accent-soft) 24%, var(--panel) 76%);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* --- 12. 日志查看器 --- */
+.theme-modern .console-block {
+  border-radius: 0;
+  border: none;
+  background: var(--log-viewer-background);
+  font-size: var(--fs-xs);
+  line-height: 1.65;
+  padding: 4px 0;
+  box-shadow: none;
+}
+
+.theme-modern .viewer-console {
+  border-radius: 0;
+  border: none;
+  border-top: none;
+  background: var(--log-viewer-background);
+  font-size: var(--fs-xs);
+  line-height: 1.65;
+  padding: 0;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.theme-modern .log-line {
+  padding: 0 12px 0 10px;
+}
+
+.theme-modern .log-line-clickable:hover {
+  background: var(--accent-soft);
+}
+
+.theme-modern .log-line-focus {
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.28) 0, rgba(251, 191, 36, 0.16) 22%, rgba(251, 191, 36, 0.06) 100%);
+  border-left: 3px solid #f59e0b;
+  padding-left: 7px;
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.2);
+}
+
+.theme-modern .log-line-range-selected {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.theme-modern .log-line-range-start {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.theme-modern .log-line-range-end {
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.theme-modern .log-focus-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 8px;
+  padding: 0 6px;
+  min-height: 18px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #1c1917;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+
+.theme-modern .log-line-level-warning {
+  color: #fbbf24;
+  font-weight: 600;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.theme-modern .log-line-level-error {
+  color: #fecaca;
+  font-weight: 600;
+  background: rgba(190, 24, 93, 0.16);
+}
+
+.theme-modern .log-line-level-exception {
+  color: #fde68a;
+  font-weight: 600;
+  background: rgba(180, 83, 9, 0.20);
+}
+
+.theme-modern .log-line-level-fatal {
+  color: #fecaca;
+  font-weight: 700;
+  background: rgba(248, 113, 113, 0.2);
+}
+
+.theme-modern .log-line-clickable.log-line-level-warning:hover {
+  background: rgba(245, 158, 11, 0.18);
+}
+
+.theme-modern .log-line-clickable.log-line-level-error:hover {
+  background: rgba(190, 24, 93, 0.22);
+}
+
+.theme-modern .log-line-clickable.log-line-level-exception:hover {
+  background: rgba(180, 83, 9, 0.25);
+}
+
+.theme-modern .log-line-clickable.log-line-level-fatal:hover {
+  background: rgba(248, 113, 113, 0.24);
+}
+
+.theme-modern .viewer-console-markup .log-highlight {
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: #fbbf24;
+  color: #1c1917;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.3);
+}
+
+.theme-modern .viewer-console-markup .log-highlight-active {
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 0 4px rgba(0, 112, 243, 0.4);
+}
+
+.theme-modern .viewer-content-shell-with-rail {
+  padding-right: 0;
+}
+
+/* --- 13. Reader Rail --- */
+.theme-modern .reader-rail {
+  background: transparent;
+}
+
+.theme-modern .reader-rail-slice {
+  display: none;
+}
+
+.theme-modern .reader-rail-thumb {
+  border-color: var(--accent);
+  box-shadow: 0 0 3px rgba(0, 112, 243, 0.25);
+}
+
+.theme-modern .reader-rail-thumb-dragging {
+  border-color: var(--accent-strong);
+  box-shadow: 0 0 0 2px rgba(0, 112, 243, 0.15);
+}
+
+.theme-modern .reader-rail-badge {
+  border-radius: 4px;
+  background: var(--log-viewer-background, var(--shell));
+  font-size: var(--fs-2xs);
+  color: var(--shell-ink);
+}
+
+.theme-modern .reader-preview-floating {
+  border-radius: var(--r-m);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.theme-modern .reader-preview-head {
+  color: var(--ink-muted);
+}
+
+.theme-modern .reader-preview-head strong {
+  color: var(--ink);
+}
+
+.theme-modern .reader-preview-body {
+  background: var(--log-viewer-background);
+  color: var(--shell-ink);
+  border-radius: 4px;
+  font-size: var(--fs-2xs);
+}
+
+/* --- 14. 搜索进度 --- */
+.theme-modern .search-progress-panel {
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.theme-modern .search-progress-summary {
+  border-color: rgba(49, 95, 141, 0.38);
+  background: linear-gradient(180deg, #ffffff, #f3f7fb);
+  color: #26384d;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+}
+
+.theme-modern .search-progress-summary:hover {
+  border-color: rgba(49, 95, 141, 0.5);
+  background: #ffffff;
+  color: #1e3148;
+}
+
+.theme-modern .search-progress-summary strong {
+  font-size: var(--fs-2xs);
+  color: #1f2f46;
+}
+
+.theme-modern .search-progress-summary span,
+.theme-modern .search-progress-meta span {
+  font-size: var(--fs-2xs);
+  color: #475569;
+}
+
+.theme-modern .search-progress-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(49, 95, 141, 0.12);
+}
+
+.theme-modern .search-progress-indicator {
+  background: linear-gradient(90deg, transparent, rgba(49, 95, 141, 0.28), rgba(49, 95, 141, 0.62), rgba(49, 95, 141, 0.28), transparent);
+  border-radius: 999px;
+}
+
+.theme-modern .search-progress-dot {
+  background: #2f80c0;
+  box-shadow: 0 0 0 3px rgba(49, 95, 141, 0.12);
+}
+
+.theme-modern .search-progress-panel[open] {
+  border: 1px solid rgba(49, 95, 141, 0.22);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.09);
+}
+
+.theme-modern .search-progress-panel[open] .search-progress-summary {
+  border-color: rgba(49, 95, 141, 0.38);
+  background: var(--panel);
+}
+
+/* --- 15. 状态栏 & Meta --- */
+.theme-modern .status-bar {
+  background: var(--panel);
+  border: none;
+  border-radius: 0;
+  padding: 4px 10px;
+  font-size: var(--fs-2xs);
+  box-shadow: none;
+  border-top: 1px solid var(--line);
+}
+
+.theme-modern .meta-list {
+  border-radius: var(--r-s);
+  border: 1px solid var(--line);
+  background: var(--panel-muted);
+  padding: 6px 10px;
+  font-size: var(--fs-2xs);
+  color: var(--ink-soft);
+  gap: 4px 10px;
+  box-shadow: none;
+}
+
+.theme-modern .file-loading-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.theme-modern .file-loading-bar {
+  background: var(--panel-muted);
+}
+.theme-modern .file-loading-bar-fill {
+  background: linear-gradient(90deg, transparent, var(--accent-soft), color-mix(in srgb, var(--accent) 40%, transparent), var(--accent-soft), transparent);
+}
+.theme-modern .file-loading-label strong {
+  color: var(--ink);
+}
+.theme-modern .file-loading-label span {
+  color: var(--ink-muted);
+}
+
+.theme-modern .compact-meta {
+  font-size: var(--fs-xs);
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.theme-modern .viewer-jump-context-bar {
+  border-bottom-color: rgba(245, 158, 11, 0.18);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.13), rgba(245, 158, 11, 0.04));
+  color: var(--ink);
+}
+
+.theme-modern .viewer-jump-context-kicker {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+}
+
+.theme-modern .viewer-line-copy-bar {
+  border-bottom-color: rgba(96, 165, 250, 0.18);
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.12), rgba(59, 130, 246, 0.04));
+  color: var(--ink);
+}
+
+.theme-modern .viewer-line-copy-kicker {
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+}
+
+.theme-modern .viewer-actions-strip {
+  background: var(--panel);
+}
+
+.theme-modern .viewer-floating-header {
+  /* 对齐原型 .pip .ph：主题面板色头部，不再黑色 */
+  background: var(--panel-muted);
+  border-bottom: 1px solid var(--line);
+}
+
+.theme-modern .viewer-floating-header-title strong {
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  letter-spacing: -0.01em;
+}
+
+.theme-modern .viewer-floating-header-title span {
+  font-family: var(--font-ui);
+  color: var(--ink-muted);
+}
+
+/* 按钮不再写死深色，直接走全局 ghost-button 主题样式（含 hover / tab-active） */
+.theme-modern .viewer-floating-header-actions .ghost-button {
+  min-width: 28px;
+  width: 28px;
+  min-height: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-s, 6px);
+}
+
+.theme-modern .viewer-floating-header-actions .btn-live-active,
+.theme-modern .viewer-floating-header-actions .btn-live-active:hover:not(:disabled) {
+  color: var(--green, #0a7b3e);
+}
+
+.theme-modern .viewer-floating-header-actions .btn-live-active svg {
+  opacity: 1;
+}
+
+.theme-modern .viewer-strip-label {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+  padding-left: 2px;
+}
+
+/* --- 16. 标签 --- */
+.theme-modern .tag {
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  padding: 2px 8px;
+}
+
+/* --- 17. 状态卡片 --- */
+.theme-modern .status-card,
+.theme-modern .empty-box {
+  border-radius: var(--r-m);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 8px 12px;
+  font-size: var(--fs-xs);
+  gap: 4px;
+  box-shadow: none;
+}
+
+/* .theme-modern .directory-loading-state 已删除（2026-11-12）：目录加载改用 DirSkeleton 骨架行 */
+
+.theme-modern .sidebar-empty-box {
+  min-height: 64px;
+  background: var(--panel);
+  border: 1px dashed var(--line);
+  color: var(--ink-soft);
+  box-shadow: none;
+}
+
+.theme-modern .sidebar-empty-box strong {
+  font-size: var(--fs-xs);
+  color: var(--ink);
+}
+
+.theme-modern .sidebar-empty-box span {
+  font-size: var(--fs-2xs);
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+/* --- 18. 设置面板 --- */
+.theme-modern .settings-toggle-button {
+  background: transparent;
+  color: var(--ink-soft);
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+
+.theme-modern .settings-toggle-button:hover:not(:disabled) {
+  background: transparent;
+  filter: none;
+  color: var(--ink);
+}
+
+.theme-modern .settings-drawer {
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.theme-modern .drawer-section {
+  padding: 10px;
+  border-radius: var(--r-m);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  gap: 8px;
+}
+
+.theme-modern .drawer-section label {
+  color: var(--ink-soft);
+}
+
+.theme-modern .settings-drawer input {
+  height: 32px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: var(--r-s);
+}
+
+.theme-modern .settings-drawer input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(0, 112, 243, 0.15);
+}
+
+.theme-modern .settings-drawer select {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: var(--r-s);
+}
+
+.theme-modern .settings-drawer .inline-actions { gap: 6px; }
+
+.theme-modern .settings-drawer .inline-actions .ghost-button {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.theme-modern .settings-drawer .inline-actions .ghost-button:hover:not(:disabled) {
+  background: var(--panel-muted);
+  border-color: var(--line-strong);
+}
+
+/* --- 19. 文件浏览器 --- */
+.theme-modern .workspace-panel-files {
+  padding: 0;
+  gap: 0;
+}
+
+.theme-modern .path-history-dropdown {
+  background: var(--panel) !important;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  margin: 4px 10px;
+  padding: 2px 0;
+}
+
+.theme-modern .path-history-item {
+  padding: 5px 14px;
+  font-family: "Geist Mono", "SFMono-Regular", monospace;
+  font-size: var(--fs-xs);
+  background: var(--panel) !important;
+  background-image: none !important;
+  color: var(--ink) !important;
+  border-radius: 0;
+}
+
+.theme-modern .path-history-item:hover {
+  background: var(--panel-muted) !important;
+}
+
+.theme-modern .path-history-empty {
+  color: var(--ink-muted);
+  padding: 6px 16px;
+}
+
+.theme-modern .workspace-strip {
+  gap: 8px;
+  /* 原型 .tbar：padding 8px 12px → 实测行高 47px（此前 14px 22px 8px 得 41px，偏矮） */
+  padding: 8px 12px;
+  min-height: 40px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+/* 文件浏览工作区的工具行实际命中的是 .file-browser-workbench .workspace-strip。
+   该规则定义在 theme-modern-v2.css（本文件先于 v2 导入，同特异性下 v2 胜出），
+   其 padding/min-height 已对齐原型 .tbar（8px 12px / 47px），此处不再重复定义，
+   避免再出现跨文件提权覆盖。 */
+
+.theme-modern .workspace-session-strip {
+  background: var(--panel);
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.theme-modern .workspace-session-strip-label {
+  color: var(--ink-muted);
+}
+
+.theme-modern .workspace-session-strip-count {
+  color: var(--ink-muted);
+  background: var(--panel-muted);
+}
+
+.theme-modern .workspace-session-tab {
+  border-color: #e5e7eb;
+  background: var(--panel);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.theme-modern .workspace-session-tab:hover {
+  border-color: #d4d4d8;
+  background: var(--bg);
+}
+
+.theme-modern .workspace-session-tab-active {
+  border-color: rgba(0, 112, 243, 0.28);
+  background: #f8fbff;
+  box-shadow: 0 1px 2px rgba(0, 112, 243, 0.12), inset 0 0 0 1px rgba(0, 112, 243, 0.05);
+}
+
+.theme-modern .workspace-session-tab-trigger {
+  background-color: transparent !important;
+  color: var(--ink-muted);
+}
+
+.theme-modern .workspace-session-tab-active .workspace-session-tab-trigger {
+  color: var(--accent);
+}
+
+.theme-modern .workspace-session-tab-index {
+  color: var(--ink-soft);
+  background: #f4f4f5;
+}
+
+.theme-modern .workspace-session-tab-active .workspace-session-tab-index {
+  background: rgba(0, 112, 243, 0.12);
+  color: var(--accent);
+}
+
+.theme-modern .workspace-session-tab-close {
+  color: var(--ink-muted);
+}
+
+.theme-modern .workspace-session-tab-close:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--ink);
+}
+
+.theme-modern .workspace-session-tab-active .workspace-session-tab-close:hover {
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  color: var(--red);
+}
+
+.theme-modern .pathbar-breadcrumbs {
+  min-height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--r-m);
+  background: var(--panel-muted);
+}
+
+.theme-modern .pathbar-breadcrumbs:hover {
+  background: color-mix(in srgb, var(--panel-muted) 72%, var(--panel) 28%);
+}
+
+.theme-modern .pathbar-breadcrumb-item {
+  min-height: auto;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--ink-soft) !important;
+  filter: none !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.theme-modern .pathbar-breadcrumb-item:hover:not(:disabled) {
+  background: transparent !important;
+  color: var(--ink) !important;
+  filter: none;
+}
+
+.theme-modern .pathbar-breadcrumb-item:active:not(:disabled) {
+  transform: none;
+}
+
+.theme-modern .pathbar-breadcrumb-item.is-current {
+  color: var(--ink) !important;
+}
+
+.theme-modern .pathbar-breadcrumb-separator {
+  color: var(--ink-muted);
+  opacity: 0.7;
+}
+
+.theme-modern .directory-input,
+.theme-modern .directory-filter-input {
+  height: 32px;
+  padding: 0 12px;
+  border: none;
+  /* 圆角 --r-s = 6px（2026-11-09 搜索框统一；原 8px） */
+  border-radius: var(--r-s);
+  background: var(--panel-muted);
+  font-size: var(--fs-xs);
+  color: var(--ink);
+  outline: none;
+  transition: box-shadow 120ms ease, background 120ms ease;
+}
+
+.theme-modern .directory-input:focus,
+.theme-modern .directory-filter-input:focus {
+  background: var(--panel);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.12);
+}
+
+.theme-modern .directory-filter-input {
+  max-width: 180px;
+}
+
+.theme-modern .workspace-actions {
+  gap: 4px;
+}
+
+.theme-modern .browser-resizer {
+  flex: 0 0 1px;
+  /* background: var(--line); —— 2026-10-03 用户要求去掉分隔线底色。
+     2026-10-12：静止态仍无线（尊重该决策），但补 hover / 拖动态高亮抓手 ——
+     此前手柄是 6px 全透明、::before 又被关掉，用户根本看不出能拖。 */
+  background: transparent;
+  position: relative;
+}
+.theme-modern .browser-resizer::before { display: none; }
+/* 悬停 / 拖动态：正中 1px accent 竖线（命中区仍 6px，见 .browser-grid > .browser-resizer） */
+.theme-modern .browser-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background 0.12s ease;
+}
+.theme-modern .browser-resizer:hover::after,
+body.is-resizing-tree .theme-modern .browser-resizer::after {
+  background: var(--accent);
+  opacity: 0.55;
+}
+
+.theme-modern .browser-column {
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--panel);
+  overflow: hidden;
+  gap: 0;
+}
+
+.theme-modern .browser-tree-column {
+  border-right: 1px solid var(--line);
+  border-left: none;
+  border-top: none;
+  border-bottom: none;
+}
+
+.theme-modern .browser-file-column {
+  border: none;
+}
+
+.theme-modern .browser-column.drop-zone-active {
+  border-color: var(--accent);
+  background: var(--panel-muted);
+}
+
+.theme-modern .drop-zone-overlay {
+  background: rgba(0, 112, 243, 0.04);
+  border-color: var(--accent);
+}
+
+.theme-modern .drop-zone-label {
+  color: var(--accent);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+
+.theme-modern .browser-column-head {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: var(--fs-xs);
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 3;
+}
+
+.theme-modern .browser-column-head strong {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--ink-soft);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.theme-modern .browser-column-head span {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.theme-modern .tree-item {
+  padding: 4px 10px;
+  border-radius: 4px;
+  min-height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  box-shadow: none;
+  transition: background 100ms ease;
+}
+
+.theme-modern .tree-item:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--ink);
+  border: none;
+}
+
+.theme-modern .tree-item-current {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.theme-modern .tree-item strong { font-size: var(--fs-sm); }
+
+/* Lucide-style icons via CSS mask */
+.theme-modern .entry-icon {
+  width: 16px;
+  height: 16px;
+  border: none;
+  background: none;
+  border-radius: 0;
+}
+
+.theme-modern .entry-icon::before,
+.theme-modern .entry-icon::after {
+  display: none;
+}
+
+.theme-modern .entry-icon-dir {
+  background-color: var(--accent);
+  border: none;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.theme-modern .tree-item-current .entry-icon-dir {
+  background-color: var(--accent);
+}
+
+.theme-modern .tree-item-path .entry-icon-dir {
+  background-color: var(--ink-muted);
+}
+
+.theme-modern .entry-icon-file {
+  opacity: 1;
+  border: none;
+  background-color: var(--ink-muted);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.theme-modern .file-row-active .entry-icon-file,
+.theme-modern .file-row:hover:not(:disabled) .entry-icon-file {
+  opacity: 1;
+  background-color: var(--accent);
+}
+
+.theme-modern .file-row-active .entry-icon-file::before {
+  display: none;
+}
+
+/* Tree caret → Lucide ChevronDown */
+.theme-modern .tree-caret {
+  width: 14px;
+  height: 14px;
+}
+
+.theme-modern .tree-caret-open::before {
+  all: unset;
+  display: block;
+  width: 14px;
+  height: 14px;
+  background-color: var(--ink-muted);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.theme-modern .tree-item-current .tree-caret-open::before {
+  background-color: var(--accent);
+}
+
+.theme-modern .tree-caret-placeholder {
+  opacity: 0;
+}
+
+/* Icon button sizing for modern theme —— 与上方统一规格收口（旧 30px 覆写删除，仅保留图标 14） */
+.theme-modern .icon-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.theme-modern .file-row {
+  /* 原型 table.tbl td：padding 4px 12px + height 30px。
+     勾选态/非勾选态必须同高（行高由 theme-modern-v2.css 的
+     `.file-table .file-row` 兜底锁定 34px），这里左右内边距与原型一致、
+     上下留 0 由行高统一控制，避免勾选瞬间纵向抖动。 */
+  padding: 0 12px;
+  border-radius: 0;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  min-height: 36px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.theme-modern .file-row:nth-child(even) {
+  background: var(--panel);
+}
+
+.theme-modern .file-row:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.theme-modern .file-row-selected {
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.theme-modern .file-row-select-mode:hover:not(:disabled) {
+  background: rgba(0, 112, 243, 0.055);
+}
+
+.theme-modern .file-row-active {
+  background: var(--accent-soft) !important;
+  border-left-color: transparent;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.theme-modern .file-row strong,
+.theme-modern .file-row span { font-size: var(--fs-base); }
+
+.theme-modern .file-row-actions {
+  background: transparent;
+}
+
+.theme-modern .file-row:hover .file-row-actions,
+.theme-modern .file-row-active .file-row-actions,
+.theme-modern .file-row:focus-within .file-row-actions {
+  background: transparent;
+}
+
+.theme-modern .file-action-icon {
+  background: transparent !important;
+  color: var(--accent);
+  border-radius: var(--r-s);
+  box-shadow: none !important;
+}
+
+.theme-modern .file-action-icon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  color: currentColor;
+  stroke: currentColor;
+  fill: none;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: none;
+}
+
+.theme-modern .file-action-icon:hover {
+  background: transparent !important;
+  color: color-mix(in srgb, var(--accent) 62%, #08366b);
+  filter: none;
+  box-shadow: none !important;
+}
+
+.theme-modern .file-action-danger {
+  color: var(--red);
+}
+
+.theme-modern .file-action-danger:hover {
+  background: transparent !important;
+  color: color-mix(in srgb, var(--red) 84%, var(--ink));
+  box-shadow: none !important;
+}
+
+.theme-modern .table-head-label {
+  color: var(--ink-muted);
+  font-family: "Geist Mono", "SFMono-Regular", monospace;
+  font-size: var(--fs-xs);
+}
+
+.theme-modern .file-table-head {
+  padding: 8px 16px 8px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
+  top: 0;
+  z-index: 2;
+}
+
+.theme-modern .file-batch-toolbar {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.theme-modern .file-batch-summary {
+  color: var(--ink-muted);
+}
+
+.theme-modern .file-batch-action-button {
+  height: auto;
+  min-height: 0;
+  line-height: 1;
+}
+
+.theme-modern .file-select-checkbox {
+  accent-color: var(--accent);
+}
+
+.theme-modern .file-select-cell {
+  border-radius: var(--r-m);
+}
+
+.theme-modern .file-select-cell:hover {
+  background: rgba(0, 112, 243, 0.08);
+}
+
+.theme-modern .file-row-selected .file-select-cell {
+  background: rgba(0, 112, 243, 0.12);
+}
+
+.theme-modern .table-head-button {
+  background: transparent;
+  color: var(--ink-muted);
+  border: none;
+  box-shadow: none;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  padding: 0;
+  border-radius: 0;
+  filter: none !important;
+  transform: none !important;
+  transition: color 120ms ease;
+}
+
+.theme-modern .table-head-button:hover {
+  color: var(--accent);
+  background: transparent;
+}
+
+.theme-modern .tree-list {
+  padding: 4px;
+  background: var(--panel);
+}
+
+.theme-modern .file-table {
+  padding: 0 4px 4px;
+  background: var(--panel);
+}
+
+/* --- 20a. 终端视图链路：透明（2026-10-03 修订） ---
+   此前本块把整条链路涂成 --terminal-background——但 xterm 视口自带
+   「终端配色」的内联底色（随配色/主题实时刷新），链路涂黑后：
+   ① 视口下缘剩余区与链路层两套深浅打架；② 黑窗口圆角被同色链路吞掉。
+   改为链路全透明，黑 = xterm 视口内联底色，圆角可见。 */
+.theme-modern .workspace-panel.workspace-panel-terminal,
+.theme-modern .workspace-panel.workspace-panel-terminal .terminal-bottom-panel,
+.theme-modern .workspace-panel.workspace-panel-terminal .terminal-body-layout,
+.theme-modern .workspace-panel.workspace-panel-terminal .terminal-main-shell,
+/* 2026-10-27 关键修正：
+   原先这里把 .xterm-container 也设为 background: transparent，本意是
+   「露出更外层的 --terminal-background」。但 xterm 画布如今也透明
+   （allowTransparency + theme.background: transparent），容器再透明就
+   一路透到页面白底 —— 表现为「浅色底 + 浅灰字，内容几乎看不见」。
+   现在：外层容器保持透明（由 .main-panel 承担底色），
+   但 .xterm-container 必须自己承担底色与纹理。 */
+/* 2026-10-27：只保留「不承载 padding / 不承载内容」的纯布局层为透明。
+   凡是带 padding 或直接包着 xterm 的层（tab-pane / panel-body），
+   必须自己承担底色 + 纹理 —— 否则 padding 圈会露出更外层页面浅色底，
+   表现为用户反馈的「xterm 四周一圈浅色空白，跟终端不是一个背景色」。 */
+.theme-modern .workspace-panel.workspace-panel-terminal .terminal-tab-panes,
+.theme-modern .main-panel-with-terminal .terminal-bottom-panel,
+.theme-modern .main-panel-with-terminal .terminal-body-layout,
+.theme-modern .main-panel-with-terminal .terminal-main-shell,
+.theme-modern .main-panel-with-terminal .terminal-tab-panes {
+  background: transparent;
+}
+
+/* 带 padding 的层：与 xterm 容器同色同纹理，保证 padding 区与内容区连续。
+   注意 .terminal-tab-pane 本身就是 .terminal-panel-body（同一元素两个类），
+   两条选择器都要覆盖到。 */
+.theme-modern .workspace-panel.workspace-panel-terminal .terminal-tab-pane,
+.theme-modern .workspace-panel.workspace-panel-terminal .terminal-panel-body,
+.theme-modern .main-panel-with-terminal .terminal-tab-pane,
+.theme-modern .main-panel-with-terminal .terminal-panel-body {
+  /* 2026-10-29 修正「没选背景图时终端变成白色，文字看不清」：
+     上一版为了「让背景图整块透出」把底色一律设成 transparent。
+     但没背景图时（backdrop: none），深色底就没了 —— 浅色主题下
+     页面背景直接透出来，终端成了一块白色，浅灰文字完全读不了。
+     现在按时有无背景图切换：
+       · 有背景图/纹理 → transparent（图片整块透出）
+       · 没有           → 主题深色（terminal-background，通常 #0a0a0a 一类）
+     --terminal-has-backdrop 由 App.tsx 注入（"1"/"0"）。 */
+  /* 底色由 App.tsx 直接算出：有背景图 → transparent；无 → 主题深色。
+     上一版在这里用 color-mix + 比值做条件，方向写反了（有背景图时反而不透明）。 */
+  background-color: var(--terminal-surface, var(--terminal-background, var(--shell)));
+  background-image: var(--terminal-texture-image, none);
+  background-size: var(--terminal-texture-size, auto);
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+/* 容器：只承担底色，不重复画纹理。
+   2026-10-29：原来这里也画 background-image，与外层 .terminal-panel-body 重复，
+   两层尺寸不同（差 16px padding）会让图片错位露缝。纹理统一由外层画。 */
+.theme-modern .workspace-panel.workspace-panel-terminal .xterm-container,
+.theme-modern .main-panel-with-terminal .xterm-container {
+  background-color: var(--terminal-background, var(--shell));
+  background-image: none;
+}
+
+/* 黑窗口四角圆角（v3 反馈：面板圆角碰不到中部黑块，必须圆黑块本身）；
+   overflow:hidden 让 xterm 内容随圆角裁剪。分屏 pane 内的 xterm 容器同规则。 */
+/* 2026-10-27 改直角：此前 --r-m(8px) 圆角 + 下面那条左右 12px 内缩，
+   让黑色终端区看起来像一张浮在页面上的独立卡片，与日志预览/文件目录的
+   满铺直角不一致。现改为直角铺满，只靠一条上边框与工具条分隔。 */
+.theme-modern .workspace-panel.workspace-panel-terminal .terminal-panel-body .xterm-container,
+.theme-modern .main-panel-with-terminal .terminal-panel-body .xterm-container {
+  border-radius: 0;
+  overflow: hidden;
+  /* 2026-10-28 修正「背景图层叠嵌套 / 右侧一条竖缝」：
+     原来容器和 .terminal-panel-body 都画了同一张背景图，
+     但两者盒子尺寸差 16px（padding），两层 cover 缩放比例不同 → 错位露缝。
+     现在图只在 body 画（含 padding 区），容器只保留底色兜底。
+     留底色是因为 xterm canvas 透明，容器若无底色会在极端情况下透白。 */
+  background-color: var(--terminal-background, var(--shell));
+  background-image: none;
+}
+
+/* 终端黑窗左右呼吸（用户反馈 2026-10-05）：黑窗此前左右贴死工作区边缘，
+   而页签条/快捷命令行自带内容内边距，视觉上只有黑块怼边。
+   ⚠️ 用 pane 的 margin 而非 .terminal-tab-panes 的 padding：pane 是
+   absolute + inset:0，绝对定位的 containing block 是祖先的 padding box
+   （含 padding 区），父级 padding 对它无效；inset:0 + 双侧 margin 才会收缩盒子。
+   ⚠️ 必须同时 width:auto：pane 带有 .terminal-panel-body 的 width:100%，
+   left+width+right 超约束时 right 被忽略 → 只缩左边、右边溢出 12px。
+   黑窗自带圆角随呼吸露出。 */
+/* 2026-10-27 取消左右 12px 内缩：原先是为了让圆角"呼吸"露出，
+   圆角改直角后内缩只留下两条无意义的空隙，且与满铺的日志预览不一致。 */
+.theme-modern .terminal-tab-panes > .terminal-tab-pane {
+  width: auto;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* --- 20. 终端面板 --- */
+.theme-modern .terminal-bottom-panel {
+  border: 1px solid var(--line);
+  border-radius: 0;
+  flex-shrink: 0;
+  max-height: 40vh;
+  margin: 0 16px 8px;
+  overflow: hidden;
+}
+
+/* 终端工具行（.terminal-panel-bar / -info / -actions / .terminal-toolbar-button）
+   的现代主题规格收口在两处，此处不再保留深色时代底稿（白 8% 填充 + shell-ink 字，
+   浅色工具行下全为死规则，且与 align-s5 复位块形成跨文件层叠地雷）：
+   · 工具条/信息文字/按钮复位 → align-s5-terminal.css §浅色工具行
+     （padding 4px 12px、info font-size fs-xs 等存活声明已迁入对应块）
+   · .terminal-toolbar-button 基础规格与激活态 → theme-modern-v2.css §终端工具钮 */
+
+.theme-modern .selection-copy-menu,
+.theme-modern .terminal-sel-menu {
+  background: rgba(248, 250, 252, 0.96);
+  border-color: rgba(203, 213, 225, 0.92);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.24);
+}
+
+.theme-modern .selection-copy-menu button,
+.theme-modern .terminal-sel-menu button {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-m);
+  background: rgba(15, 23, 42, 0.06);
+  color: #334155;
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.24);
+  filter: none;
+}
+
+.theme-modern .selection-copy-menu button:hover:not(:disabled),
+.theme-modern .terminal-sel-menu button:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.12);
+  color: #0f172a;
+  filter: none;
+}
+
+.theme-modern .selection-copy-menu button:active:not(:disabled),
+.theme-modern .terminal-sel-menu button:active:not(:disabled) {
+  transform: none;
+}
+
+/* Terminal shortcuts dropdown – modern theme overrides */
+
+.theme-modern .tsc-dropdown button {
+  background: transparent;
+  border: none;
+  padding: 0;
+  box-shadow: none;
+  font-weight: normal;
+  filter: none;
+}
+
+.theme-modern .tsc-dropdown .tsc-hdr-btn,
+.theme-modern .tsc-dropdown .tsc-btn,
+.theme-modern .tsc-dropdown .tsc-add-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.theme-modern .tsc-dropdown .tsc-hdr-btn {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(226, 232, 240, 0.72);
+}
+
+.theme-modern .tsc-dropdown .tsc-hdr-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.96);
+}
+
+.theme-modern .tsc-dropdown .tsc-btn {
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+
+.theme-modern .tsc-dropdown .tsc-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border-color: rgba(245, 158, 11, 0.24) !important;
+}
+
+.theme-modern .tsc-dropdown .tsc-add-trigger {
+  border: 1px dashed rgba(245, 158, 11, 0.28) !important;
+  background: rgba(245, 158, 11, 0.08) !important;
+  color: #fcd34d !important;
+}
+
+.theme-modern .tsc-dropdown .tsc-add-trigger:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.14) !important;
+  border-color: rgba(245, 158, 11, 0.34) !important;
+}
+
+.theme-modern .tsc-dropdown svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: block;
+  stroke: currentColor;
+}
+
+.theme-modern .tsc-dropdown button:hover:not(:disabled) { filter: none; }
+.theme-modern .tsc-dropdown button:active:not(:disabled) { transform: none; }
+
+.theme-modern .terminal-shortcuts-toggle-active {
+  color: #d97706 !important;
+}
+
+/* Terminal AI assistant – modern theme overrides */
+
+.theme-modern .tai-dropdown button {
+  background: transparent;
+  border: none;
+  padding: 0;
+  box-shadow: none;
+  font-weight: normal;
+  filter: none;
+}
+
+.theme-modern .tai-dropdown .tai-hdr-btn,
+.theme-modern .tai-dropdown .tai-send-btn,
+.theme-modern .tai-dropdown .tai-btn-save,
+.theme-modern .tai-dropdown .tai-btn-cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.theme-modern .tai-dropdown svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: block;
+  stroke: currentColor;
+}
+
+.theme-modern .tai-dropdown button:hover:not(:disabled) { filter: none; }
+.theme-modern .tai-dropdown button:active:not(:disabled) { transform: none; }
+
+.theme-modern .tai-dropdown {
+  background:
+    radial-gradient(circle at top left, rgba(0,112,243,0.18), transparent 30%),
+    linear-gradient(180deg, rgba(17,24,39,0.97) 0%, rgba(10,10,10,0.97) 100%);
+  border-color: rgba(255,255,255,0.08);
+}
+
+.theme-modern .tai-dropdown .tai-hdr-btn {
+  border: 1px solid rgba(255,255,255,0.08);
+  background: transparent;
+  color: rgba(232,232,232,0.72);
+}
+
+.theme-modern .tai-dropdown .tai-hdr-btn:hover:not(:disabled) {
+  background: rgba(255,255,255,0.08);
+  border-color: rgba(255,255,255,0.14);
+  color: rgba(255,255,255,0.96);
+}
+
+.theme-modern .tai-dropdown .tai-hdr-btn-chat {
+  padding: 0 10px;
+  background: rgba(0,112,243,0.18);
+  border-color: rgba(0,112,243,0.28);
+  color: #dbeafe;
+}
+
+.theme-modern .tai-dropdown .tai-hdr-btn-chat:hover:not(:disabled) {
+  background: rgba(0,112,243,0.26);
+  border-color: rgba(96,165,250,0.34);
+}
+
+.theme-modern .tai-dropdown .tai-suggestion {
+  padding: 5px 10px !important;
+  background: rgba(255,255,255,0.04) !important;
+  border-color: rgba(255,255,255,0.1) !important;
+}
+
+.theme-modern .tai-dropdown .tai-suggestion:hover:not(:disabled) {
+  background: rgba(0,112,243,0.16) !important;
+  border-color: rgba(96,165,250,0.28) !important;
+}
+
+.theme-modern .tai-dropdown .tai-send-btn {
+  background: rgba(0,112,243,0.18);
+  color: #dbeafe;
+}
+
+.theme-modern .tai-dropdown .tai-send-btn:hover:not(:disabled) {
+  background: rgba(0,112,243,0.26);
+}
+
+.theme-modern .tai-dropdown .tai-preset-btn {
+  padding: 6px 8px !important;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.08) !important;
+}
+
+.theme-modern .tai-dropdown .tai-preset-btn:hover:not(:disabled) {
+  background: rgba(0,112,243,0.1);
+  border-color: rgba(96,165,250,0.22) !important;
+}
+
+.theme-modern .tai-dropdown .tai-preset-active {
+  background: rgba(0,112,243,0.16) !important;
+  border-color: rgba(96,165,250,0.3) !important;
+}
+
+.theme-modern .tai-dropdown .tai-btn-save {
+  background: rgba(0,112,243,0.22) !important;
+  color: #dbeafe;
+}
+
+.theme-modern .tai-dropdown .tai-btn-save:hover:not(:disabled) {
+  background: rgba(0,112,243,0.3) !important;
+}
+
+.theme-modern .tai-dropdown .tai-btn-cancel:hover:not(:disabled) {
+  background: rgba(255,255,255,0.08);
+}
+
+.theme-modern .tai-toggle-active {
+  color: #7c3aed !important;
+}
+
+.theme-modern.pip-standalone .viewer-pip-placeholder,
+.theme-modern .pip-standalone .viewer-pip-placeholder {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  /* 占位区跟随主题底色（原强制深色导致「收回」按钮对比失衡） */
+  background: var(--bg, #fafafa);
+  color: var(--ink-muted);
+}
+
+.theme-modern.pip-standalone .main-panel,
+.theme-modern .pip-standalone .main-panel,
+.theme-modern.pip-standalone .workspace-panel,
+.theme-modern .pip-standalone .workspace-panel {
+  background: var(--bg, #fafafa) !important;
+}
+
+.theme-modern.pip-terminal-standalone .main-panel,
+.theme-modern .pip-terminal-standalone .main-panel {
+  background: var(--terminal-background, var(--shell)) !important;
+}
+
+.theme-modern.pip-standalone .viewer-empty-state,
+.theme-modern .pip-standalone .viewer-empty-state {
+  border: none;
+  border-radius: 0;
+  background: var(--log-viewer-background, var(--shell));
+  color: rgba(195, 208, 224, 0.78);
+}
+
+.theme-modern.pip-standalone .viewer-empty-state strong,
+.theme-modern .pip-standalone .viewer-empty-state strong {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.theme-modern.pip-standalone .workspace-panel,
+.theme-modern.pip-standalone .viewer-shell,
+.theme-modern.pip-standalone .viewer-content-shell,
+.theme-modern.pip-standalone .viewer-console,
+.theme-modern.pip-standalone .console-block,
+.theme-modern .pip-standalone .workspace-panel,
+.theme-modern .pip-standalone .viewer-shell,
+.theme-modern .pip-standalone .viewer-content-shell,
+.theme-modern .pip-standalone .viewer-console,
+.theme-modern .pip-standalone .console-block {
+  background: var(--log-viewer-background, var(--shell)) !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.theme-modern.pip-standalone .viewer-shell,
+.theme-modern .pip-standalone .viewer-shell {
+  padding: 0 !important;
+  gap: 0 !important;
+}
+
+.theme-modern.pip-standalone .viewer-content-shell,
+.theme-modern .pip-standalone .viewer-content-shell {
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.theme-modern.pip-standalone .viewer-console,
+.theme-modern .pip-standalone .viewer-console {
+  padding: 0 !important;
+}
+
+.theme-modern.pip-terminal-standalone .terminal-bottom-panel,
+.theme-modern .pip-terminal-standalone .terminal-bottom-panel {
+  background: var(--terminal-background, var(--shell));
+  border: none;
+  margin: 0;
+  max-height: none;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+
+.theme-modern.pip-terminal-standalone .main-panel-terminal-standalone,
+.theme-modern.pip-terminal-standalone .terminal-body-slot,
+.theme-modern.pip-terminal-standalone .terminal-panel-body,
+.theme-modern.pip-terminal-standalone .xterm-container,
+.theme-modern .pip-terminal-standalone .main-panel-terminal-standalone,
+.theme-modern .pip-terminal-standalone .terminal-body-slot,
+.theme-modern .pip-terminal-standalone .terminal-panel-body,
+.theme-modern .pip-terminal-standalone .xterm-container {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  /* 2026-10-28 修复「独立终端窗里背景图/纹理全不生效」：
+     原来这里用 `background:` 简写 —— 简写会把 background-image 一并重置为
+     none，等于把上层注入的 --terminal-texture-image 直接清掉，独立终端永远
+     只有纯色底（用户截图实测 #0b0e10 = 遮罩色，看不到图片）。
+     改为分写 background-color + background-image + background-size：
+       ① color 保留主题底色兜底；
+       ② image/size 消费纹理变量，与主视图 (.terminal-panel-body 那条规则) 一致。 */
+  background-color: var(--terminal-background, var(--shell));
+  background-image: var(--terminal-texture-image, none);
+  background-size: var(--terminal-texture-size, auto);
+}
+
+.theme-modern.pip-terminal-standalone .terminal-panel-bar,
+.theme-modern.pip-terminal-standalone .terminal-panel-bar-standalone,
+.theme-modern .pip-terminal-standalone .terminal-panel-bar,
+.theme-modern .pip-terminal-standalone .terminal-panel-bar-standalone {
+  min-height: 40px;
+  padding: 8px 14px;
+}
+
+.theme-modern.electron-macos-immersive.pip-terminal-standalone .terminal-panel-bar-standalone,
+.theme-modern.electron-macos-immersive .pip-terminal-standalone .terminal-panel-bar-standalone {
+  padding: 10px 14px 8px 88px;
+}
+
+/* 日志独立小窗头部：与终端小窗（上方 pip-terminal-standalone 块）完全同规格。
+   此前只在 styles-pip-toast.css 写了 (0,1,0) 规则，被本文件后加载的
+   `.theme-modern .viewer-floating-header { background: var(--panel-muted) }`（0,2,0）
+   压住 → 背景发灰、规格未跟上（用户反馈「没按终端的规格改，工具栏背景色也不对」）。
+   背景改 --panel 与终端一致；高度/内边距同值；mac 同样为红绿灯让位。 */
+.theme-modern.pip-standalone .viewer-floating-header-standalone,
+.theme-modern .pip-standalone .viewer-floating-header-standalone {
+  min-height: 40px;
+  padding: 8px 14px;
+  background: var(--panel);
+}
+
+.theme-modern.electron-macos-immersive.pip-standalone .viewer-floating-header-standalone,
+.theme-modern.electron-macos-immersive .pip-standalone .viewer-floating-header-standalone {
+  padding: 10px 14px 8px 88px;
+}
+
+/* 动作按钮同款胶囊规格（对齐 .terminal-panel-bar-standalone .terminal-panel-bar-actions button） */
+.theme-modern .pip-standalone .viewer-floating-header-actions button {
+  min-height: 32px;
+  border-radius: 999px;
+}
+
+.theme-modern .terminal-panel-bar-title strong,
+.theme-modern .terminal-panel-bar-title span {
+  font-family: var(--font-ui);
+}
+
+.theme-modern .terminal-panel-bar-status {
+  /* 跟随 UI 主题（2026-10-19）：原写死 #7ec8e3 属「终端恒深色」时代配色；
+     终端 bar 现为浅色 chrome，状态文字改用主题弱化色。 */
+  color: var(--ink-soft, #7ec8e3) !important;
+}
+
+/* --- 21. 空状态 --- */
+.theme-modern .viewer-empty-state {
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--panel);
+  padding: 32px 24px;
+  gap: 10px;
+}
+
+.theme-modern .viewer-empty-state strong {
+  font-size: var(--fs-base);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.theme-modern .viewer-empty-state span {
+  font-size: var(--fs-xs);
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.theme-modern .workspace-placeholder {
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--panel);
+  margin: 16px;
+  padding: 32px 24px;
+  gap: 10px;
+}
+
+.theme-modern .workspace-placeholder strong {
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+
+.theme-modern .workspace-placeholder span { font-size: var(--fs-xs); }
+
+/* --- 22. 返回底部 --- */
+/* ⚠️ 不要再给这里写 transform/translate（2026-10-30 用户反馈「点击抖动」）：
+   居中由 styles-file-reader.css 用独立的 `translate` 属性完成，与 transform 正交，
+   因此全局 `button:active { transform: none }` 不会打断它。
+   旧版本在这里写 `:active { transform: translateX(-50%) }` 想"守住"居中，但特异性
+   (0,4,0) 输给全局那条 (0,4,1)，实际从未生效，反而掩盖了问题。 */
+.theme-modern .live-back-to-bottom,
+.theme-modern .live-back-to-bottom.ghost-button {
+  height: 34px;
+  min-width: 34px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(23, 23, 23, 0.12);
+  color: #171717;
+  border-radius: 999px;
+  box-shadow: 0 2px 10px rgba(23, 23, 23, 0.14);
+  z-index: 20;
+  /* 不写 pointer-events：显隐由 styles-file-reader.css 的 is-visible 管，
+     这里写 auto 会（特异性更高）把隐藏态的点击穿透护栏顶掉，按钮会在终端
+     右下角变成一块看不见的截获区。 */
+}
+
+.theme-modern .live-back-to-bottom:hover,
+.theme-modern .live-back-to-bottom.ghost-button:hover {
+  background: #ffffff;
+  border-color: rgba(23, 23, 23, 0.22);
+  color: #000000;
+  box-shadow: 0 3px 12px rgba(23, 23, 23, 0.16);
+}
+
+/* 按压/跳转中的尺寸由 styles-file-reader.css 管，这里只补主题色 */
+.theme-modern .live-back-to-bottom:active:not(:disabled) {
+  background: #f4f4f5;
+  border-color: rgba(23, 23, 23, 0.3);
+  box-shadow: 0 1px 5px rgba(23, 23, 23, 0.22);
+}
+
+.theme-modern .live-back-to-bottom.is-jumping,
+.theme-modern .live-back-to-bottom.is-jumping:active:not(:disabled) {
+  background: #ffffff;
+  color: #171717;
+}
+
+/* --- 23. 搜索匹配列表 --- */
+.theme-modern .search-match-item {
+  border: none;
+  border-radius: var(--r-s);
+  background: var(--panel);
+  padding: 6px 10px;
+  gap: 8px;
+  transition: background 100ms ease;
+  box-shadow: none;
+  border-bottom: 1px solid var(--line);
+}
+
+.theme-modern .search-match-item:hover {
+  background: var(--accent-soft);
+}
+
+.theme-modern .search-match-line {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.theme-modern .search-match-preview {
+  font-size: var(--fs-xs);
+  color: var(--ink);
+}
+
+/* --- 24. Reader Preview --- */
+.theme-modern .reader-preview-card {
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--panel);
+  padding: 8px 10px;
+  gap: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.theme-modern .reader-preview-head { font-size: var(--fs-2xs); }
+
+.theme-modern .reader-preview-head strong {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.theme-modern .reader-preview-body {
+  border-radius: var(--r-s);
+  background: var(--panel-muted);
+  padding: 6px 8px;
+  font-size: var(--fs-2xs);
+}
+
+.theme-modern .reader-preview-floating {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+/* --- 25. 高级搜索（flex 流式） --- */
+.theme-modern .advanced-panel {
+  flex-shrink: 0;
+}
+
+.theme-modern .advanced-strip {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  gap: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-muted);
+}
+
+.theme-modern .preset-strip-advanced {
+  width: 100%;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+
+.theme-modern .preset-strip-advanced::-webkit-scrollbar {
+  display: none;
+}
+
+.theme-modern .preset-strip-advanced .ghost-button {
+  min-height: 26px;
+  padding: 0 10px;
+  font-size: var(--fs-2xs);
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.theme-modern .advanced-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px;
+}
+
+.theme-modern .advanced-row > label {
+  flex: 1 1 120px;
+  min-width: 80px;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.theme-modern .advanced-row > label:last-child {
+  flex: 0 0 auto;
+}
+
+.theme-modern .advanced-row input,
+.theme-modern .advanced-row select {
+  width: 100%;
+  height: 30px;
+  font-size: var(--fs-xs);
+  border-radius: var(--r-s);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  padding: 0 8px;
+  appearance: auto;
+}
+
+.theme-modern .advanced-row select {
+  padding: 0 6px;
+  cursor: pointer;
+}
+
+.theme-modern .advanced-row input:focus,
+.theme-modern .advanced-row select:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(0, 112, 243, 0.12);
+}
+
+/* --- 26. 文件工具面板 --- */
+.theme-modern .file-tools-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-2xs);
+}
+
+.theme-modern .file-tools-panel::-webkit-scrollbar {
+  display: none;
+}
+
+.theme-modern .file-tools-panel > span {
+  flex-shrink: 0;
+  color: var(--ink-muted);
+  font-size: var(--fs-2xs);
+}
+
+.theme-modern .file-tools-panel > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.theme-modern .file-tools-panel > label select {
+  min-width: auto;
+  padding: 2px 6px;
+  font-size: var(--fs-2xs);
+  min-height: 24px;
+}
+
+.theme-modern .reader-position-card {
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--panel-muted);
+  padding: 4px 8px;
+  box-shadow: none;
+  flex-shrink: 0;
+}
+
+.theme-modern .reader-position-head {
+  font-size: var(--fs-2xs);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.theme-modern .reader-position-head strong { font-size: var(--fs-2xs); font-weight: 600; }
+
+.theme-modern .file-tools-actions {
+  flex-shrink: 0;
+  flex-wrap: nowrap !important;
+  gap: 4px !important;
+}
+
+.theme-modern .file-tools-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+
+.theme-modern .file-tools-strip .ghost-button,
+.theme-modern .file-tools-actions > .ghost-button {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: var(--fs-2xs);
+  border-radius: 4px;
+}
+
+/* --- 27. 跳板机资产 --- */
+.theme-modern .jumpserver-asset-item {
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--panel);
+  padding: 6px 10px;
+  gap: 4px;
+  box-shadow: none;
+  color: var(--ink);
+}
+
+.theme-modern .jumpserver-asset-item strong {
+  font-size: var(--fs-xs);
+  color: var(--ink);
+}
+
+.theme-modern .jumpserver-asset-item span {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.theme-modern .jumpserver-asset-item-active,
+.theme-modern .jumpserver-asset-item:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* --- 28. Checkbox, Spinner & Regex Pill --- */
+.theme-modern .checkbox-inline {
+  border-radius: var(--r-s);
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  gap: 6px;
+}
+
+.theme-modern .regex-pill {
+  min-height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink-muted);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  box-shadow: none;
+  align-self: flex-end;
+}
+
+.theme-modern .regex-pill:hover:not(:disabled) {
+  background: var(--panel-muted);
+  color: var(--ink-soft);
+}
+
+.theme-modern .regex-pill-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.theme-modern .regex-pill-active:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* .theme-modern .connect-spinner 已删除（2026-11-12）：骨架行替代 spinner */
+
+/* --- 29. 工作区启动卡片 --- */
+.theme-modern .workspace-startup-card {
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--panel);
+  padding: 12px 16px;
+  margin: 8px 12px;
+  box-shadow: none;
+}
+
+.theme-modern .workspace-startup-head strong {
+  font-size: var(--fs-base);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.theme-modern .workspace-startup-head span { font-size: var(--fs-2xs); }
+
+/* --- 30. 跳板机终端 --- */
+.theme-modern .jump-terminal-surface {
+  border-radius: var(--r-m);
+  border: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+}
+
+.theme-modern .jump-terminal-inline-input {
+  padding: 8px 12px;
+  font-size: var(--fs-sm);
+}
+
+/* --- 31. 滚动条 ---
+   ⚠️ Chromium 与 Firefox 的滚动条是两套互斥机制（2026-10-23 修复「Windows 滚动条粗丑」）：
+   Chromium 里只要给元素设了标准属性 scrollbar-color / scrollbar-width（非 auto），
+   就会切到「标准滚动条」渲染路径，并**完全忽略 ::-webkit-scrollbar 伪元素** ——
+   本文件下方那些 6px 细条规则随之失效，Windows 上退回系统默认粗条约 15~17px
+   （macOS 本身是覆盖式细滚动条，所以 mac 上一直看不出来）。
+   原来这里写成 `.theme-modern * { scrollbar-color: ... }`，本意是给 Firefox 兜底，
+   实际却把 Chromium 的细条一并废掉了。
+   现用 @supports 分流：Firefox 走标准属性（细 + 悬停显色），
+   Chromium 走 ::-webkit-scrollbar（6px 细条 + 悬停显色）。二者互不干扰。 */
+.theme-modern .virtuoso-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.theme-modern .virtuoso-scroller {
+  scrollbar-width: none;
+}
+
+.theme-modern ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.theme-modern ::-webkit-scrollbar-track { background: transparent; }
+
+/* 滚动条默认隐藏，悬停时显示（用户决策 2026-09-30）：
+   ① 指针直接落在滚动容器上时该容器 :hover，露出自己的滚动条；
+   ② 悬停「大区域」（侧栏/工具栏/工作区/抽屉/设置中心/命令面板）时，
+      该区域内所有后代滚动条一起露出。
+   对比度加深一档：纸感/雾面浅底上 rgba(0,0,0,.08) 几乎不可见。 */
+.theme-modern ::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: transparent;
+}
+
+.theme-modern *:hover::-webkit-scrollbar-thumb,
+.theme-modern .sidebar-panel:hover ::-webkit-scrollbar-thumb,
+.theme-modern .toolbar-panel:hover ::-webkit-scrollbar-thumb,
+.theme-modern .workspace-panel:hover ::-webkit-scrollbar-thumb,
+.theme-modern .advanced-panel:hover ::-webkit-scrollbar-thumb,
+.theme-modern .xdrawer:hover ::-webkit-scrollbar-thumb,
+.theme-modern .settings-exclusive:hover ::-webkit-scrollbar-thumb,
+.theme-modern .palette-overlay:hover ::-webkit-scrollbar-thumb,
+.theme-modern .confirm-dialog:hover ::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.theme-modern ::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.24);
+}
+
+/* Firefox 等价行为 —— 必须用 @supports 圈定，否则会在 Chromium 上废掉上面 6px 细条。
+   Chromium 支持 selector(::-webkit-scrollbar)（为真）→ not 条件不成立 → 本块不生效；
+   Firefox 不认识该伪元素（为假）→ 本块生效，改用标准属性实现同样的「细 + 悬停显色」。 */
+@supports not selector(::-webkit-scrollbar) {
+  .theme-modern * {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .theme-modern *:hover,
+  .theme-modern .sidebar-panel:hover,
+  .theme-modern .toolbar-panel:hover,
+  .theme-modern .workspace-panel:hover,
+  .theme-modern .advanced-panel:hover,
+  .theme-modern .xdrawer:hover,
+  .theme-modern .settings-exclusive:hover,
+  .theme-modern .palette-overlay:hover,
+  .theme-modern .confirm-dialog:hover {
+    scrollbar-color: rgba(0, 0, 0, 0.14) transparent;
+  }
+}
+
+/* --- 32. Flex 流式：工作区高度分配 --- */
+.theme-modern .workspace-panel {
+  padding: 0;
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* 定位上下文（2026-10-21）：终端区水印 .slc-watermark 是 absolute + inset:0，
+     需要一个 positioned 祖先才能正确铺满工作区。此前本元素无 position，
+     水印会挂到更外层（或视口），位置与裁切都不对。 */
+  position: relative;
+}
+
+.theme-modern .workspace-panel.workspace-panel-files {
+  gap: 0;
+}
+
+.theme-modern .viewer-shell {
+  gap: 8px;
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* 预览列左右内缩统一走变量：日志正文仍吃这套 padding（用户要求 2026-10-05：
+     正文留白保留），按钮条用下面两条规则负 margin 抵消以满宽到边 */
+  --viewer-pad-x: 16px;
+  padding: 0 var(--viewer-pad-x) 8px;
+  /* 底色（2026-11-09 用户反馈「日志输出区背景色和 body 背景色有色差」）：
+     本元素的 padding 是「挖」出来的留白，而 padding 区不画自己的背景，
+     会一路透到最外层 .app-shell 的 --bg（比 --panel 暗一档）。
+     日志正文 .console-block 却是 --panel —— 于是左右各出现一条 16px 的
+     深色竖沟、底部一条 8px 的深色横沟，看着像「内容被框在另一个底上」。
+     补上 --panel 后，留白与正文同色，整块日志区是一个平面。
+     （align-log-light.css 已把内嵌视图的 --log-viewer-background 定为
+     var(--panel)，此处取同一 token，保证两者永远同色。） */
+  background: var(--panel);
+}
+
+/* 文件预览按钮条满宽（用户反馈 2026-10-05：bar 左右两端没到头）：
+   负 margin 抵消 shell 的左右 padding 让条背景满宽；条内内容不沿用旧的内缩位置，
+   而是对齐 12px 的 bar 列约定——与上方命令栏（⌘K）、文件列表头部（「N 项」）
+   同一条竖线（用户反馈 2026-10-06：右侧按钮要对齐）。
+   仅限主窗内嵌视图（.workspace-panel 祖先）；PiP/独立小窗无此结构，不受影响。 */
+.theme-modern .workspace-panel .viewer-shell > .viewer-toolbar-row,
+.theme-modern .workspace-panel .viewer-shell > .log-view-bar {
+  margin-left: calc(-1 * var(--viewer-pad-x));
+  margin-right: calc(-1 * var(--viewer-pad-x));
+  padding-left: 12px;
+  padding-right: 12px;
+}
+
+.theme-modern .viewer-workbench {
+  gap: 10px;
+  align-items: stretch;
+}
+
+.theme-modern .utility-workspace {
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+  box-shadow: none;
+}
+
+.theme-modern .utility-workspace-topbar {
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.theme-modern .utility-workspace-titleblock strong {
+  font-family: var(--font-ui);
+}
+
+.theme-modern .utility-workspace-tabs {
+  border-bottom: 1px solid var(--line);
+  background: rgba(248, 250, 252, 0.96);
+}
+
+.theme-modern .utility-workspace-tab {
+  border-radius: var(--r-m);
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+  box-shadow: none;
+  font-weight: 600;
+  filter: none;
+}
+
+.theme-modern .utility-workspace-tab:hover:not(:disabled) {
+  background: rgba(248, 250, 252, 0.98);
+  color: var(--accent);
+  border-color: var(--line-strong);
+  filter: none;
+}
+
+.theme-modern .utility-workspace-tab-active,
+.theme-modern .utility-workspace-tab-active:hover:not(:disabled) {
+  background: #eef6ff;
+  color: #1d4ed8;
+  border-color: rgba(37, 99, 235, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.05);
+}
+
+.theme-modern .utility-workspace-body {
+  background: rgba(250, 250, 250, 0.98);
+}
+
+.theme-modern .viewer-content-shell {
+  /* 2026-10-30 用户反馈「边框去掉，看着不是一个整体」：工作区面板与日志区同为
+     --panel 底色，这圈 1px 边框是唯一把日志区画成"另一个盒子"的元素；
+     去掉后正文与上方命令栏/切片条融为同一块面板。与控制行的分隔由
+     .slicebar/.rtools 自带的 border-bottom 承担（PiP 独立窗本就 border:none）。 */
+  border: none;
+  border-radius: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.theme-modern .viewer-console {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 文件浏览器流式 */
+.theme-modern .browser-grid {
+  display: flex;
+  flex: 1 1 0%;
+  min-height: 0;
+  gap: 0;
+}
+
+.theme-modern .browser-grid > .browser-tree-column {
+  /* 树列宽度由 App 的拖拽状态驱动（FileBrowserGrid 写入 --browser-tree-width）。
+     用 :has 前的类名而非 :first-child，避免勾选态插入批量条后选错元素造成横向抖动 */
+  flex: 0 0 var(--browser-tree-width, 208px);
+  /* min-width 对齐 JS 拖拽下限 140（storage.ts browserTreeWidthMin）：
+     原为 160，会把"拖到 140"顶回 160，表现为窄段拖不动。 */
+  min-width: 140px;
+  overflow: auto;
+}
+
+.theme-modern .browser-grid > .browser-resizer {
+  flex: 0 0 6px;
+  width: 6px;
+}
+
+.theme-modern .browser-grid > .browser-file-column {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: auto;
+}
+
+/* 覆盖 base grid-template-rows */
+.theme-modern .main-panel-files,
+.theme-modern .main-panel-with-terminal,
+.theme-modern .main-panel-with-terminal.main-panel-files {
+  grid-template-rows: none;
+}
+
+/* 终端：有最大高度限制，不会挤占工作区 */
+.theme-modern .main-panel-with-terminal .workspace-panel {
+  flex: 1 1 0%;
+  min-height: 200px;
+}
+
+.theme-modern .main-panel-with-terminal .terminal-bottom-panel {
+  flex: 0 0 auto;
+  max-height: 35vh;
+  min-height: 120px;
+  overflow: hidden;
+}
+
+/* --- 33. Context Menu --- */
+.theme-modern .context-menu {
+  background: var(--panel) !important;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.theme-modern .context-menu-item {
+  background: var(--panel) !important;
+  background-image: none !important;
+  color: var(--ink) !important;
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  padding: 6px 16px;
+  border-radius: 0;
+}
+
+.theme-modern .context-menu-item:hover {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+}
+
+.theme-modern .context-menu-danger:hover {
+  background: rgba(220, 53, 69, 0.1) !important;
+  color: #dc3545 !important;
+}
+
+/* --- 34. Upload Progress ---
+   右下角下载悬浮卡已退役（2026-11-06），原 .upload-progress-bar / -track /
+   -fill 的覆盖规则一并删除，避免留下无 DOM 匹配的死规则。
+   进度条语言现收敛为两处：文件表传输列（.file-transfer-fill）与抽屉进行中行
+   （.xprog i），两者同为 accent→#4aa3ff 渐变 + scaleX 缓动。 */
+
+/* --- 35. Confirm Dialog --- */
+.theme-modern .confirm-dialog {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);
+}
+
+.theme-modern .confirm-title {
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+}
+
+.theme-modern .confirm-message {
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+}
+
+.theme-modern .confirm-btn {
+  min-height: 32px;
+  min-width: 56px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1;
+  box-shadow: none;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.theme-modern .confirm-btn:hover:not(:disabled),
+.theme-modern .confirm-btn:active:not(:disabled) {
+  filter: none;
+  transform: none;
+}
+
+.theme-modern .confirm-btn-cancel {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.theme-modern .confirm-btn-cancel:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--panel-muted);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.theme-modern .confirm-btn-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 112, 243, 0.18);
+}
+
+.theme-modern .confirm-btn-primary:hover:not(:disabled) {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 112, 243, 0.24);
+}
+
+.theme-modern .confirm-btn-danger {
+  border-color: color-mix(in srgb, var(--red) 28%, transparent);
+  background: var(--red);
+  color: var(--on-ink);
+}
+
+.theme-modern .confirm-btn-danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--red) 82%, var(--ink));
+  background: color-mix(in srgb, var(--red) 82%, var(--ink));
+  color: #fff;
+}
+
+/* --- 36. Preview Dialog --- */
+.theme-modern .preview-dialog {
+  background: #050607;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  box-shadow: 0 24px 72px rgba(15, 23, 42, 0.26);
+}
+
+.theme-modern .preview-header {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0b0d10;
+}
+
+.theme-modern .preview-title {
+  color: #e5e7eb;
+  font-family: var(--font-ui);
+}
+
+.theme-modern .preview-meta {
+  color: var(--ink-muted);
+}
+
+.theme-modern .preview-content {
+  background: var(--panel);
+  color: var(--ink);
+  font-family: "Geist Mono", "SFMono-Regular", monospace;
+  font-size: var(--fs-sm);
+}
+
+.theme-modern .preview-dialog-maximized {
+  border-radius: 0;
+  border: none;
+}
+
+.theme-modern.electron-macos-immersive .dialog-shell-maximized .dialog-titlebar {
+  padding-left: calc(var(--dialog-traffic-light-safearea, 88px) + 12px);
+}
+
+.theme-modern .preview-dialog .preview-close,
+.theme-modern .preview-dialog .preview-maximize-btn {
+  background: var(--panel);
+  color: var(--ink-soft);
+  border-color: var(--line);
+}
+
+.theme-modern .preview-dialog .preview-close:hover,
+.theme-modern .preview-dialog .preview-maximize-btn:hover {
+  background: var(--panel-muted);
+  color: var(--ink);
+}
+
+.theme-modern .preview-dialog .preview-close:hover {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.theme-modern .preview-save-btn {
+  border-color: rgba(49, 95, 141, 0.3);
+  background: var(--accent);
+  color: #fff;
+  border-radius: 9px;
+  box-shadow: 0 7px 16px rgba(49, 95, 141, 0.18);
+}
+
+.theme-modern .preview-save-btn:hover {
+  filter: none;
+}
+
+.theme-modern .preview-loading {
+  color: var(--ink-muted);
+}
+
+.theme-modern .preview-loading-spinner {
+  border-color: rgba(23, 23, 23, 0.09);
+  border-top-color: rgba(82, 96, 112, 0.48);
+  animation-duration: 1.35s;
+  opacity: 0.72;
+}
+
+.theme-modern .preview-resize-handle::after {
+  border-color: var(--line-strong);
+}
+
+.theme-modern .preview-readonly-badge {
+  color: var(--ink-muted);
+  background: var(--panel-muted);
+}
+
+.theme-modern .preview-dirty {
+  color: var(--warning);
+}
+
+.theme-modern .preview-dialog-archive {
+  background: var(--panel-strong);
+  border-color: var(--line);
+}
+
+.theme-modern .preview-dialog-class {
+  background: var(--panel-strong);
+  border-color: var(--line);
+}
+
+.theme-modern .preview-dialog-archive .preview-header,
+.theme-modern .preview-dialog-class .preview-header {
+  background: var(--panel-muted);
+  border-bottom-color: var(--line);
+}
+
+.theme-modern .preview-dialog-archive .preview-title,
+.theme-modern .preview-dialog-class .preview-title {
+  color: var(--ink);
+}
+
+.theme-modern .preview-dialog-archive .preview-meta,
+.theme-modern .preview-dialog-class .preview-meta {
+  color: var(--ink-muted);
+}
+
+.theme-modern .preview-dialog-archive .preview-readonly-badge {
+  color: #0f766e;
+  background: rgba(20, 184, 166, 0.14);
+}
+
+.theme-modern .preview-dialog-class .preview-readonly-badge {
+  color: #315f8d;
+  background: rgba(49, 95, 141, 0.12);
+}
+
+.theme-modern .archive-manager-preview button,
+.theme-modern .archive-manager-preview .archive-tree-node,
+.theme-modern .archive-manager-preview .archive-nav-button {
+  background-image: none;
+  color: inherit;
+  box-shadow: none;
+}
+
+.theme-modern .archive-manager-preview .archive-nav-button {
+  border-color: #cfd8e3;
+  background: linear-gradient(180deg, #ffffff 0%, #eef3f8 100%);
+  color: #334155;
+}
+
+.theme-modern .archive-manager-preview .archive-nav-button:hover:not(:disabled) {
+  border-color: #a9b8c9;
+  background: #ffffff;
+  color: #1f2f46;
+}
+
+.theme-modern .archive-manager-preview .archive-nav-button:disabled {
+  background: #f8fafc;
+  color: #94a3b8;
+}
+
+.theme-modern .archive-manager-preview .archive-tree-node {
+  background: transparent;
+  color: #334155;
+}
+
+.theme-modern .archive-manager-preview .archive-tree-node:hover {
+  border-color: #d5e0ec;
+  background: #f4f8fc;
+  color: #1f2f46;
+}
+
+.theme-modern .archive-manager-preview .archive-tree-node-active {
+  border-color: #a9c4df;
+  background: #e9f2fb;
+  color: #173657;
+}
+
+.theme-modern .archive-manager-preview button.archive-preview-row {
+  background: #ffffff;
+  color: #334155;
+}
+
+.theme-modern .archive-manager-preview button.archive-preview-row:hover:not(:disabled) {
+  background: #f4f8fc;
+  color: #172033;
+}
+
+.theme-modern .archive-manager-preview .archive-preview-entry-active {
+  background: #eaf3fc !important;
+  color: #173657 !important;
+}
+
+.theme-modern .archive-manager-preview button:hover:not(:disabled),
+.theme-modern .archive-manager-preview button:active:not(:disabled):not(.file-row) {
+  transform: none;
+}
+
+.theme-modern .class-ide-preview button,
+.theme-modern .class-ide-tabs button,
+.theme-modern .class-outline-row {
+  background-image: none;
+  color: inherit;
+  box-shadow: none;
+  transform: none;
+}
+
+.theme-modern .class-ide-tabs button {
+  background: transparent;
+  color: #64748b;
+}
+
+.theme-modern .class-ide-tabs button:hover:not(:disabled) {
+  background: #ffffff;
+  color: #1f2f46;
+}
+
+.theme-modern .class-ide-tabs .class-ide-tab-active {
+  border-color: #c7d6e6;
+  background: #ffffff;
+  color: #315f8d;
+}
+
+.theme-modern .class-outline-row {
+  background: transparent;
+  color: #334155;
+}
+
+.theme-modern .class-outline-row:hover {
+  border-color: #d5e0ec;
+  background: var(--panel-muted);
+}
+
+.theme-modern .class-outline-row-active {
+  border-color: #a9c4df;
+  background: #e9f2fb;
+}
+
+.theme-modern .class-ide-preview button:hover:not(:disabled),
+.theme-modern .class-ide-preview button:active:not(:disabled):not(.file-row) {
+  transform: none;
+  filter: none;
+}
+
+.theme-modern .settings-workspace {
+  padding: 0;
+}
+
+.theme-modern .settings-workspace-head {
+  flex: 0 0 auto;
+}
+
+.theme-modern .settings-workspace-nav {
+  flex: 0 0 auto;
+  padding-bottom: 2px;
+}
+
+.theme-modern .settings-workspace > .settings-workspace-grid,
+.theme-modern .settings-workspace > .settings-workspace-empty {
+  padding-right: 6px;
+}
+
+.theme-modern .settings-workspace > .settings-workspace-empty {
+  margin-top: 2px;
+  max-width: 680px;
+  min-height: 84px;
+  align-content: center;
+}
+
+.theme-modern .settings-note-box,
+.theme-modern .settings-workspace-empty {
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--panel-muted) 72%, white 28%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.theme-modern .settings-note-box strong,
+.theme-modern .settings-workspace-empty strong {
+  color: var(--ink-soft);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.theme-modern .settings-note-box span,
+.theme-modern .settings-workspace-empty span {
+  color: var(--ink-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+}
+
+.theme-modern .settings-nav-btn,
+.theme-modern .settings-tool-chip,
+.theme-modern .settings-server-main,
+.theme-modern .settings-asset-row {
+  background: var(--panel-strong);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: none;
+  filter: none;
+}
+
+.theme-modern .settings-nav-btn,
+.theme-modern .settings-tool-chip {
+  padding: 6px 12px;
+}
+
+.theme-modern .settings-server-main,
+.theme-modern .settings-asset-row {
+  padding: 10px 12px;
+  border-radius: 12px;
+  text-align: left;
+}
+
+.theme-modern .settings-nav-btn:hover:not(:disabled),
+.theme-modern .settings-tool-chip:hover:not(:disabled),
+.theme-modern .settings-server-main:hover:not(:disabled),
+.theme-modern .settings-asset-row:hover:not(:disabled) {
+  background: var(--panel-muted);
+  filter: none;
+}
+
+.theme-modern .settings-nav-btn-active,
+.theme-modern .settings-tool-chip-active,
+.theme-modern .settings-asset-row-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: rgba(49, 95, 141, 0.35);
+}
+
+.theme-modern .settings-preference-hero {
+  border-color: rgba(49, 95, 141, 0.14);
+  background:
+    radial-gradient(circle at 16% 12%, rgba(49, 95, 141, 0.12), transparent 34%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.86), rgba(248, 249, 250, 0.72));
+}
+
+.theme-modern .settings-preference-item,
+.theme-modern .settings-preference-toggle,
+.theme-modern .settings-roadmap-grid span {
+  border-color: rgba(23, 23, 23, 0.08);
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.theme-modern .settings-preference-item select {
+  border-color: rgba(23, 23, 23, 0.1);
+  background: rgba(255, 255, 255, 0.84);
+  color: var(--ink);
+}
+
+.theme-modern .settings-theme-customizer {
+  border-color: color-mix(in srgb, var(--accent) 20%, var(--line) 80%);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent-soft) 36%, transparent), transparent 60%),
+    color-mix(in srgb, var(--panel-strong) 80%, var(--panel-muted) 20%);
+}
+
+.theme-modern .settings-theme-customizer-head select,
+.theme-modern .settings-image-field input,
+.theme-modern .settings-image-field select,
+.theme-modern .settings-secondary-action {
+  border-color: color-mix(in srgb, var(--line) 82%, var(--accent) 18%);
+  background: color-mix(in srgb, var(--panel-strong) 88%, white 12%);
+  color: var(--ink);
+}
+
+.theme-modern .settings-color-field,
+.theme-modern .settings-image-field {
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--panel-strong) 82%, var(--panel-muted) 18%);
+}
+
+.theme-modern .settings-color-field input[type="color"] {
+  background: transparent;
+  box-shadow: 0 0 0 1px var(--line), inset 0 1px 0 rgba(255, 255, 255, 0.64);
+}
+
+.theme-modern .settings-color-field code {
+  color: var(--ink-soft);
+  background: color-mix(in srgb, var(--panel-muted) 72%, white 28%);
+}
+
+.theme-modern .settings-preference-toggle:hover:not(:disabled) {
+  border-color: rgba(49, 95, 141, 0.24);
+  background: rgba(239, 246, 255, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(49, 95, 141, 0.08);
+  filter: none;
+}
+
+.theme-modern .settings-preference-toggle:active:not(:disabled) {
+  transform: none;
+}
+
+.theme-modern .settings-primary-action {
+  border-color: rgba(49, 95, 141, 0.28);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.theme-modern .settings-primary-action:hover:not(:disabled) {
+  border-color: rgba(49, 95, 141, 0.36);
+  background: color-mix(in srgb, var(--accent-soft) 76%, white 24%);
+  color: var(--accent);
+  filter: none;
+}
+
+.theme-modern .credential-status-panel {
+  border-color: rgba(23, 23, 23, 0.08);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(248, 249, 250, 0.68));
+}
+
+.theme-modern .credential-status-tags span {
+  background: rgba(255, 255, 255, 0.76);
+  border-color: rgba(23, 23, 23, 0.08);
+}
+
+.theme-modern .credential-status-tags .credential-tag-ok {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 22%, transparent);
+  background: color-mix(in srgb, var(--green) 8%, transparent);
+}
+
+.theme-modern .danger-button {
+  background: var(--red-soft);
+  color: var(--red);
+  border: 1px solid color-mix(in srgb, var(--red) 24%, transparent);
+}
+
+.theme-modern .danger-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  filter: none;
+}
+
+/* --- 37. Filter Bar --- */
+.theme-modern .directory-filter-bar {
+  padding: 4px 12px 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.theme-modern .directory-filter-bar .directory-filter-input {
+  font-family: "Geist Mono", monospace;
+  font-size: var(--fs-xs);
+}
+
+.theme-modern .settings-modal-shell .settings-workspace {
+  padding: 0;
+}
+
+/* --- 37. 响应式 ---
+   原型 S15「窗口适配规范」三档（以 prototype.html 的 function s15() 为准）：
+     ≥ 1440        侧栏 240（常驻）
+     1024 – 1440   侧栏 200
+     800 – 1024    侧栏折叠为 56 图标列
+     < 800         侧栏保持 56 折叠态
+   注意断点边界：1440 属于「≥ 1440」档，所以小窗档必须写 1439.9px，
+   写 1440px 会让 1440 视口掉进小窗档（侧栏变 200，与原型不符）。 */
+@media (max-width: 1024px) {
+  .theme-modern .toolbar-commandbar { gap: 4px; }
+  .theme-modern .toolbar-action-button { padding: 0 8px; min-height: 28px; }
+}
+
+@media (max-width: 1439.9px) {
+  /* chrome v1 定稿 2026-11-02：host 行改为 username@host（mono 11px 最长 ~22ch ≈ 145px），
+     窄档 200px 下会顶到省略号 → 补偿到 220px；≥1440 基准档 240px 不变 */
+  .theme-modern .sidebar-panel { flex: 0 0 220px; }
+  /* 2026-10-15 修复「目录树拖不动」（上一轮漏修的真凶）：此处原是写死
+     `flex: 0 0 180px`，特异性 (0,4,0) 高于树列变量规则
+     `.browser-grid > .browser-tree-column`（0,3,0）→ 窄档下拖拽设的
+     --browser-tree-width 被忽略，树列恒为 180px。Electron 默认窗口 1280px
+     ≤ 1439.9px，该档必然命中，故「一拖就没反应」。
+     改为读同一变量，180 仅作本档默认值。
+     顺带把选择器从 :first-child 换成 .browser-tree-column：勾选态会插入
+     .file-batch-span，:first-child 便指向批量条而非树列（与 base 规则同一坑）。 */
+  .theme-modern .browser-grid > .browser-tree-column { flex: 0 0 var(--browser-tree-width, 180px); }
+}
+
+/* 800 – 1024 桌面窄窗：原「56px 图标栏」档已删除——窄容器统一走
+   styles-sidepanel.css 的容器查询档位（<560 移动档 / 560-799 侧栏 200 +
+   树列 132），避免两套窄窗行为并存（2026-10-03 响应式统一）。 */
+
+
+/* < 800：文件表隐藏「类型」列 + 4 列模板——已改写为容器查询
+   （styles-sidepanel.css ≤799.9 档），随容器宽度而非视口宽度生效。 */
+
+
+/* 注：原 body.extension-sidepanel .app-shell/.shell-layout/.sidebar-panel/
+   .sidebar-head/.pane-section/.server-groups/.compact-activity-panel 侧栏特例块
+   （旧 3917-3948 行）已于 2026-10-02 迁入 styles-sidepanel.css 环境覆盖层并删除，
+   留在这里会以更高特异性覆盖双档容器查询层。 */
+
+/* 注：原 body.extension-sidepanel .toolbar-panel/.toolbar-commandbar/
+   .toolbar-search-row/.advanced-row/.workspace-strip/.browser-grid 等
+   侧栏特例块（3851-3915 行）已于 2026-10-03 迁入 styles-sidepanel.css
+   的移动档容器查询（<560 才生效）——留在这里会以宿主前缀在【任何宽度】
+   强制换行/堆叠，全宽 popup 首当其冲（2026-10-03 修复）。 */
+
+.theme-modern .workspace-session-strip {
+  background: var(--panel);
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.theme-modern .workspace-session-strip-label {
+  color: color-mix(in srgb, var(--ink-soft) 84%, white 16%);
+}
+
+.theme-modern .workspace-session-strip-count {
+  color: var(--ink-soft);
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.theme-modern .workspace-session-tabs {
+  background: transparent;
+  box-shadow: none;
+}
+
+.theme-modern .workspace-session-tab {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.theme-modern .workspace-session-tab:hover {
+  border-color: color-mix(in srgb, var(--line) 74%, white 26%);
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.theme-modern .workspace-session-tab-active {
+  border-color: color-mix(in srgb, var(--line-strong) 65%, white 35%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, color-mix(in srgb, var(--panel) 76%, white 24%) 100%);
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+.theme-modern .workspace-session-tab-trigger {
+  color: var(--ink-soft);
+}
+
+.theme-modern .workspace-session-tab-active .workspace-session-tab-trigger {
+  color: var(--ink);
+}
+
+.theme-modern .workspace-session-tab-close {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0;
+  margin-right: 4px;
+  border-radius: 5px;
+  color: color-mix(in srgb, var(--ink-soft) 78%, white 22%);
+  background: transparent;
+  box-shadow: none;
+  filter: none;
+  transform: none;
+}
+
+.theme-modern .workspace-session-tab-close:hover {
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--ink);
+  box-shadow: none;
+  filter: none;
+  transform: none;
+}
+
+.theme-modern .workspace-session-tab-active .workspace-session-tab-close:hover {
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  color: var(--red);
+  box-shadow: none;
+  filter: none;
+  transform: none;
+}
+
+/* ================= 设置中心 v2：互斥全屏 + 主从连接管理 ================= */
+/* 作用域统一挂在 .settings-exclusive 下，压过 .theme-modern button 的黑底默认 */
+.settings-exclusive button {
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.settings-exclusive {
+  position: fixed;
+  inset: 0;
+  z-index: 8000;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.settings-exclusive-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+/* 设置中心头部：拖拽区（所有 Electron 平台都需要，用于拖动窗口） */
+body.is-electron .settings-exclusive-head {
+  -webkit-app-region: drag;
+}
+
+/* 红绿灯安全区（2026-10-23 修复「设置中心左侧呼吸间距过大」）：
+   88px 是给 **macOS 红绿灯** 预留的，但原来写在 body.is-electron 上 ——
+   该 class 在所有 Electron 平台（含 Windows）都会加，于是 Windows 左上角
+   凭空多出一块 88px 纯空白（那里没有任何内容），标题被整体推右，观感突兀。
+   改挂 .electron-macos-immersive（仅 macOS 才添加，见 App.tsx 的 appShellClassName），
+   且 .settings-exclusive 是 <main class="app-shell …"> 的后代，选择器可命中。
+   Windows/Linux 回落为与其它面板一致的标准内边距（20px，见上方基础规则）。 */
+.electron-macos-immersive .settings-exclusive-head {
+  padding-left: var(--dialog-traffic-light-safearea, 88px);
+}
+
+body.is-electron .settings-exclusive-head button,
+body.is-electron .settings-exclusive-head input {
+  -webkit-app-region: no-drag;
+}
+
+.settings-exclusive .settings-back-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--ink);
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.settings-exclusive .settings-back-button:hover {
+  background: var(--panel-muted);
+  border-color: var(--line-strong);
+}
+
+.settings-exclusive-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.settings-exclusive-title strong {
+  font-size: var(--fs-base);
+  font-weight: 650;
+}
+
+.settings-exclusive-title span {
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
+}
+
+.settings-exclusive-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-workspace-v2 {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  gap: 0;
+  overflow: hidden;
+}
+
+/* 左侧导航 */
+.settings-exclusive .settings-rail {
+  flex: 0 0 164px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 10px;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+  min-height: 0;
+}
+
+.settings-exclusive .settings-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  font-size: var(--fs-sm);
+  color: var(--ink-soft);
+  border-radius: var(--r-s);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.settings-exclusive .settings-rail-item:hover {
+  background: var(--panel-muted);
+  color: var(--ink);
+}
+
+.settings-exclusive .settings-rail-item-active,
+.settings-exclusive .settings-rail-item-active:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.settings-rail-note {
+  margin-top: auto;
+  padding: 10px;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  line-height: 1.6;
+  border-top: 1px dashed var(--line);
+}
+
+.settings-rail-foot {
+  padding: 8px 10px 2px;
+}
+
+.settings-rail-foot .settings-pill {
+  display: block;
+  font-size: var(--fs-2xs);
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-pill-success { color: var(--green); border-color: color-mix(in srgb, var(--green) 30%, transparent); }
+.settings-pill-danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 30%, transparent); }
+
+/* 连接管理：主从布局 */
+.conn-layout {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.conn-list-pane {
+  flex: 0 0 268px;
+  /* recon S10-2：缺 min-width:0 时页脚 nowrap 文本（「27 台连接 · …」）
+     会把列撑到 312px，违反原型硬性 268px。 */
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+  min-height: 0;
+}
+
+.conn-list-search {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.conn-list-search input {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--ink);
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  outline: none;
+}
+
+.conn-list-search input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.conn-server-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 0 12px;
+}
+
+.conn-server-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 16px;
+  border-radius: 0;
+  border: none;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.conn-server-item:hover {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.conn-server-item-active {
+  background: var(--accent-soft);
+}
+
+.conn-server-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.conn-server-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 550;
+  font-size: var(--fs-sm);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conn-server-current-tag {
+  flex: 0 0 auto;
+  font-size: var(--fs-2xs);
+  font-weight: 550;
+  color: var(--green);
+  border: 1px solid color-mix(in srgb, var(--green) 30%, transparent);
+  border-radius: 999px;
+  padding: 0 7px;
+}
+
+.conn-server-host {
+  display: block;
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conn-server-src {
+  flex: 0 0 auto;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+
+.conn-list-empty {
+  padding: 24px 12px;
+  text-align: center;
+  color: var(--ink-muted);
+  font-size: var(--fs-xs);
+}
+
+.conn-list-foot {
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conn-detail-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.conn-detail-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.conn-detail-head h2 {
+  font-size: var(--fs-base);
+  font-weight: 650;
+}
+
+.conn-detail-head p {
+  margin-top: 1px;
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
+}
+
+.conn-head-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+.conn-detail-body {
+  flex: 1;
+  overflow-y: auto;
+  /* 2026-10-28：原来 padding:0 —— 卡片完全贴到左右边缘（实测 leftAlign 0、rightGap 0），
+     与偏好页（.settings-pref-scroll padding 16/20/20）完全不同。
+     现在补页面级呼吸，四边与其它设置页一致。 */
+  padding: 14px 20px 20px;
+  min-height: 0;
+}
+
+.conn-detail-body .conn-detail-stack {
+  /* 2026-10-29 修复「卡片之间没有呼吸间距」：
+     这条规则是 10-28 把卡片改成「无边框 + 只有底线」时留下的 —— 当时卡片
+     自己紧挨着、靠 border-bottom 分隔，所以 gap: 0 是对的。
+     现在卡片已是「1px 全周边框 + 8px 圆角」的独立卡片，
+     gap: 0 会让两张卡直接贴在一起（截图里边框挨着边框）。
+     与 .conn-detail-stack 的 14px 保持一致。 */
+  gap: 14px;
+  max-width: none;
+}
+
+.conn-detail-body .settings-card {
+  /* 2026-10-28 统一规范（用户要求「连接管理也重新规划调整」）：
+     原来是「无边框 + 无圆角 + 透明底 + 只有底线」，
+     看起来像把一张大卡片切成几段，与安全/偏好/更新页的卡片完全不同。
+     现在改成标准卡片：1px 全周边框 + 8px 圆角 + panel-strong 底。 */
+  border: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--panel-strong, var(--panel));
+  padding: 0;
+}
+
+.conn-detail-stack {
+  display: flex;
+  flex-direction: column;
+  /* 2026-10-28：卡片间距 12 → 14px，与其它设置页一致 */
+  gap: 14px;
+  max-width: 760px;
+}
+
+/* 连接服务（Gateway）设置视图：单卡纵排，滚动行为与 connections 一致 */
+.gateway-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.gateway-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* 2026-10-25 用户反馈：本视图内容右侧没沾满，而「偏好设置 / 安全」等其它
+     设置视图都是满宽的。原 `max-width: 760px` 让内容在宽窗口下靠左缩成一条，
+     右侧留出大片空白，与其它视图不一致。改用 max-width: none，
+     与 .settings-pref-section / .sec-scroll 的同款处理保持一致。 */
+  max-width: none;
+  padding: 16px 20px 20px;
+}
+
+/* 设置区按钮语义（压过默认黑色按钮） */
+.settings-exclusive .ghost-button {
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.settings-exclusive .ghost-button:hover:not(:disabled) {
+  background: var(--panel-muted);
+  filter: none;
+}
+
+.settings-exclusive .settings-primary-action,
+.settings-exclusive .ghost-button.settings-primary-action {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: var(--on-accent);
+  /* 2026-10-25 统一不加粗字重（用户要求）：550 → 500 */
+  font-weight: 500;
+}
+
+.settings-exclusive .settings-primary-action:hover:not(:disabled),
+.settings-exclusive .ghost-button.settings-primary-action:hover:not(:disabled) {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--on-accent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 28%, transparent);
+  filter: none;
+}
+
+.settings-exclusive .danger-button {
+  color: var(--red);
+}
+
+.settings-exclusive .settings-tool-chip {
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-size: var(--fs-xs);
+}
+
+.settings-exclusive .settings-tool-chip-active,
+.settings-exclusive .settings-tool-chip-active:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.settings-exclusive .settings-asset-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--panel-strong);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.settings-exclusive .settings-asset-row-active,
+.settings-exclusive .settings-asset-row-active:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.settings-exclusive .slim-button {
+  padding: 4px 10px;
+  font-size: var(--fs-xs);
+}
+
+.settings-exclusive .settings-secondary-action {
+  padding: 5px 11px;
+  font-size: var(--fs-xs);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--panel-strong);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.settings-exclusive .settings-secondary-action:hover:not(:disabled) {
+  background: var(--panel-muted);
+}
+
+/* 偏好设置：分组锚点布局 */
+.settings-pref-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.settings-pref-layout {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.settings-pref-anchor {
+  flex: 0 0 116px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 16px 12px;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.settings-pref-anchor a {
+  font-size: var(--fs-xs);
+  color: var(--ink-soft);
+  text-decoration: none;
+  padding: 6px 10px;
+  border-left: 2px solid transparent;
+  cursor: pointer;
+}
+
+.settings-pref-anchor a:hover {
+  color: var(--ink);
+  background: var(--panel-muted);
+}
+
+.settings-pref-anchor a.current {
+  color: var(--accent);
+  border-left-color: var(--accent);
+  font-weight: 600;
+  background: var(--accent-soft);
+}
+
+.settings-pref-scroll {
+  flex: 1;
+  overflow-y: auto;
+  /* 2026-10-28：左右补 20px 页面级呼吸，原来 padding:0 —— 卡片直接贴到容器边缘。
+     上下也留 16/20，让第一组标题不贴顶、最后一组不贴底。 */
+  padding: 16px 20px 20px;
+  min-height: 0;
+}
+
+.settings-pref-section {
+  /* 2026-10-28 呼吸间距重做（用户反馈「没有呼吸间距」）：
+     原来 margin: 0 + border-bottom —— 分区之间零距离，只靠一条线分隔；
+     而卡片本身已有 1px 边框，再加一条通栏底线就重复了（截图里那些多余横线）。
+     现在：分区之间 24px 上间距，去掉通栏底线；分组靠「kicker 标题 + 卡片边框」表达。 */
+  max-width: none;
+  margin: 0 0 24px;
+  padding: 0;
+  border-bottom: 0;
+}
+.settings-pref-section:first-child { margin-top: 4px; }
+.settings-pref-section:last-child { margin-bottom: 8px; }
+
+.settings-pref-section .settings-card-kicker {
+  /* 2026-10-28 规范统一（图2b）：去掉灰条背景与底边线，只留纯文字。
+     ⚠️ 但「呼吸间距」必须保留 —— 上一版把 padding 一并归零，
+     导致标题文字紧贴左边缘、且与卡片只隔 7px（用户反馈「没有呼吸间距」）。
+     现在：左右 2px（与卡片边框视觉对齐）、上 4px 下 8px。 */
+  display: block;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  padding: 0 2px;
+  margin: 2px 0 10px;
+  background: transparent;
+  border: 0;
+}
+
+.settings-pref-card {
+  /* 2026-10-28 统一为 Figma 规范：1px 边框 / 8px 圆角 / panel-strong 底 */
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--panel-strong, var(--panel));
+  overflow: hidden;
+}
+
+.settings-pref-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  /* 2026-10-28 二次修正「呼吸间距不够」（用户截图反馈）：
+     原来 padding: 11px + min-height: 44px —— 但两行内容（标题 17px + 说明 13px
+     + 间距 2px）只有 32px，44px 减去后仅多 12px，被 align-items:center 上下均分，
+     实际每侧只有 6px 留白，看起来就很挤（实测 verticalGap 2px、labH 32px）。
+     现在把 min-height 提到 56px，并在标题与说明之间加 3px 间距：
+     11(pad) + 20 + 3 + 13 + 11(pad) ≈ 58px，上下各约 11px 真实留白。 */
+  padding: 12px 15px;
+  min-height: 56px;
+  width: 100%;
+}
+
+.settings-pref-row + .settings-pref-row,
+.settings-pref-row + .settings-theme-customizer,
+.settings-theme-customizer + .settings-pref-row {
+  border-top: 1px solid var(--line);
+}
+/* 2026-10-28 修复「其它」区两行之间缺分隔线（用户截图）：
+   该区的行是 <button className="settings-pref-row settings-pref-row-click">。
+   项目里 :where(.theme-modern) button 用了 border 简写（border: 1px ...），
+   简写会重置 border-top —— 即使 :where() 特异性为 0，它后加载仍覆盖了上面的
+   相邻行规则，实测 borderTop 为 "0px none"。
+   这里用不含 :where 的更高优先级选择器显式补回，只画顶线、不要整圈边框。 */
+/* 2026-10-28 二次修正「每个都加了双边框，边框变粗」：
+   上一版这里写了 border-top: 1px，同时 styles-responsive.css 里又用
+   box-shadow: inset 0 1px 画了第二条 —— 两线叠加，视觉上就是加粗的双线。
+   统一用 border-top（更易控），styles-responsive.css 里的 box-shadow 方案撤销。 */
+button.settings-pref-row + button.settings-pref-row,
+.settings-pref-card > .settings-pref-row + .settings-pref-row {
+  border-top: 1px solid var(--line);
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  /* 行去掉圆角，否则 border-top 两端会被圆角拉成弧线（用户反馈「分割线是圆弧」） */
+  border-radius: 0;
+}
+
+.settings-exclusive .settings-pref-row-click {
+  border: none;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.settings-exclusive .settings-pref-row-click:hover {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  filter: none;
+}
+
+.settings-pref-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-pref-label strong {
+  display: block;
+  font-size: var(--fs-sm);
+  /* 2026-10-28：标题与说明之间加 3px 呼吸（原来 0，两行紧贴） */
+  line-height: 1.45;
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.settings-pref-label span {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--fs-2xs);
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.settings-pref-value {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: var(--ink-soft);
+}
+
+.settings-exclusive .settings-pref-row-click .settings-pref-value {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 12px;
+  font-size: var(--fs-xs);
+  color: var(--ink);
+  background: var(--panel-strong);
+}
+
+.settings-exclusive .settings-pref-row-click:hover .settings-pref-value {
+  border-color: var(--line-strong);
+}
+
+.settings-pref-reset:hover .settings-pref-value {
+  color: var(--red);
+}
+
+.settings-pref-row-wide {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ---------- 设置中心控件：步进器 / 开关（2026-10-19） ----------
+   参考 VRC 设置面板的交互形态，规格按 SLC 自身 token 重写（不引入 --vrc-*）：
+     .slc-stepper：−/值/＋ 三段，用于字号、行高这类「离散小范围数值」
+     .slc-switch ：34×20 滑动开关，用于布尔项（原 pill 文字按钮表意偏弱）
+   高度统一走 --ctl-h（28px），与全站按钮/输入框同刻度（THEME-SPEC §4.3）。 */
+.slc-stepper {
+  display: grid;
+  grid-template-columns: var(--ctl-h) 44px var(--ctl-h);
+  height: var(--ctl-h);
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--ctl-radius, 6px);
+  background: var(--panel);
+}
+.slc-stepper button {
+  display: grid;
+  place-items: center;
+  border: none;
+  padding: 0;
+  color: var(--ink-soft);
+  background: var(--panel-muted);
+  font-size: var(--fs-sm);
+  line-height: 1;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+.slc-stepper button:hover:not(:disabled) {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel-muted));
+}
+.slc-stepper button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.slc-stepper output {
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  background: var(--panel);
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.slc-switch {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 20px;
+  cursor: pointer;
+}
+.slc-switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.slc-switch span {
+  width: 100%;
+  border-radius: 999px;
+  background: var(--line-strong);
+  transition: background 160ms ease;
+}
+.slc-switch span::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--panel-strong);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  content: "";
+  transition: transform 160ms ease;
+}
+.slc-switch input:checked + span {
+  background: var(--accent);
+}
+.slc-switch input:checked + span::after {
+  transform: translateX(14px);
+}
+.slc-switch input:focus-visible + span {
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.slc-switch input:disabled + span {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 清单分组标签与端口列（对齐主界面侧栏） */
+.conn-server-group-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  color: var(--ink-muted);
+  letter-spacing: 0.05em;
+  padding: 10px 16px 4px;
+}
+
+.conn-server-group-count {
+  font-weight: 500;
+  color: var(--line-strong);
+}
+
+.conn-server-port {
+  flex: 0 0 auto;
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-2xs);
+  color: var(--ink-soft);
+}
+
+/* ================= 右侧抽屉（传输记录 / 工具集） ================= */
+.xdrawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  
+  animation: xdrawer-in 0.16s ease;
+  max-width: 92vw;
+}
+@keyframes xdrawer-in {
+  from { transform: translateX(28px); opacity: 0; }
+}
+.xdrawer-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.xdrawer-title {
+  font-weight: 700;
+  font-size: var(--fs-sm);
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xdrawer-close { flex: none; }
+.xdrawer-body { flex: 1; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
+.xdrawer-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--line);
+}
+.xdrawer-section { flex: none; }
+/* 抽屉 v2：chips 与搜索合并一行（搜索占满剩余宽度） */
+.xdrawer-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+}
+.xdrawer-chip-row .xdrawer-search-shell { flex: 1; min-width: 140px; }
+.xdrawer-chip-row .xdrawer-search-shell input { height: 24px; font-size: var(--fs-xs); }
+
+/* 抽屉 v2：服务器/路径上下文独立成行（单行截断 + title 全文），不再挤标题行 */
+.xdrawer-ctx {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  min-width: 0;
+}
+.xdrawer-ctx-sv { color: var(--ink-soft); font-weight: 600; flex: none; }
+.xdrawer-ctx-sep { flex: none; opacity: 0.6; }
+.xdrawer-ctx-pa {
+  font-family: var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.xdrawer-search-shell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  color: var(--ink-muted);
+}
+.xdrawer-search-shell svg { position: absolute; left: 9px; }
+.xdrawer-search-shell input {
+  width: 100%;
+  height: 28px;
+  padding: 0 10px 0 28px;
+  font: inherit;
+  font-size: var(--fs-sm);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--panel);
+  color: var(--ink);
+  outline: none;
+}
+.xdrawer-search-shell input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+/* 「历史记录」分组标题（原型 .rec-label）：与「进行中」同款小标题，但用中性灰
+   区分"正在跑"与"已完成"。此前完全没有这个标题，两块之间只剩一条线。 */
+.xdrawer-rec-label {
+  flex: none;
+  padding: 10px 14px 4px;
+  font-size: var(--fs-2xs);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+/* 历史记录列表容器：行分隔线只在这里画，且左右内缩 ——
+   线不再顶到抽屉边缘、也不与左右边框相接，视觉上收在内容区里。 */
+.xdrawer-reclist {
+  flex: none;
+  padding: 0 8px;
+}
+.xdrawer-reclist .xrow {
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  /* 容器已给 8px 内缩，这里补 6px，合计 14 ——
+     与头部 / 上下文行 / chips 行 / 页脚的 14px 基线对齐，
+     文字不会因为容器内缩而整体右移。 */
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.xdrawer-reclist .xrow:last-child {
+  border-bottom: none;
+}
+
+.xdrawer-list { flex: 1; overflow-y: auto; }
+/* 「进行中」区块（2026-11-06）：
+   原为整宽淡 accent 底 + 上下贯通的分隔线，横向顶到抽屉两边、纵向又与
+   历史记录的线首尾相接，四边都在"撞墙"，是割裂感最重的一块。
+   现改为内缩 8px 的圆角块：底色收在内容区里，下面不再画强调线 ——
+   区块边界交给「历史记录」标题的间距来表达。 */
+.xdrawer-live-block {
+  margin: 6px 8px 2px;
+  padding-bottom: 2px;
+  border-radius: var(--r-m);
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+.xdrawer-live-label {
+  padding: 7px 6px 0;
+  font-size: var(--fs-2xs);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+/* 进行中区块内的行：底色由区块提供，行自身 hover 再叠一层更深的底 */
+.xdrawer-live-block .xrow {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.xdrawer-live-block .xrow:hover {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.xdrawer-empty {
+  padding: 48px 20px;
+  text-align: center;
+  color: var(--ink-muted);
+  font-size: var(--fs-xs);
+}
+/* ================= 传输行（原型 transfer-drawer-v2 .trow） =================
+   2026-11-06 重做「割裂感」：
+   ① 行本身**不带**下边框（原型 .trow 就没有，只有记录区 .rec-list .trow 才画）。
+      此前基础类无条件 border-bottom，进行中区块里的行、历史区的行、每条之间
+      全长着一条贯通到抽屉左右边缘的线，条条顶边、像被切成一段段。
+   ② hover 不再铺满整宽顶到两侧，改为左右内缩 + 圆角的小卡片块 ——
+      铺满的色块撞上抽屉左右边框时，视觉上会"贴死在墙边"。
+   padding 左右 16，行内元素自己不再额外缩进。 */
+.xrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-radius: var(--r-s);
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+.xrow:hover { background: color-mix(in srgb, var(--ink) 3.5%, transparent); }
+.xrow-ic {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-s);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.xrow-ic-up { background: var(--accent-soft); color: var(--accent); }
+.xrow-ic-dn { background: color-mix(in srgb, var(--green) 8%, transparent); color: var(--green); }
+.xrow-ic-err { background: var(--red-soft); color: var(--red); }
+.xrow-meta { flex: 1; min-width: 0; }
+.xrow-fn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.xrow-fn-ic { flex: none; color: var(--ink-muted); }
+.xrow-fn-text {
+  font-weight: 550;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.xrow-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.xrow-err-text { color: var(--red); font-weight: 600; }
+/* 抽屉 v2：失败原因独立第三行（错误一族只此一处，hover 看全文） */
+.xrow-msgline {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-2xs);
+  color: var(--red);
+  opacity: 0.85;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+/* 抽屉「进行中」行进度条（2026-11-06 对齐文件表传输列）：
+   此前是 4px 纯 var(--accent) 实心块 + width 过渡，与文件表行内那条
+   accent→#4aa3ff 的渐变「彩带」明显不是一套语言（用户反馈「策划进度条
+   不好看，不如文件上的」）。现统一为同款渐变 + scaleX 缓动：
+   scaleX 走合成层、不触发布局，200ms 内逐帧推进比 width 的 reflow 顺滑。 */
+.xprog {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--panel-muted);
+  overflow: hidden;
+  margin: 5px 0 3px;
+}
+.xprog i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent), #4aa3ff);
+  transform-origin: left center;
+  transition: transform 200ms ease;
+}
+/* 暂停态：抽掉渐变改成中性灰，一眼区分「在跑」和「停着」 */
+.xprog-paused i {
+  background: var(--ink-muted);
+  opacity: 0.5;
+}
+.xrow-ops { display: none; gap: 2px; flex: none; }
+.xrow:hover .xrow-ops { display: flex; }
+/* 抽屉 v2：进行中行的操作键（上传 暂停/取消、下载 取消）常显 */
+.xdrawer-live-block .xrow-ops { display: flex; }
+
+/* ================= 检索行：主按钮 / 历史 / 摘要工具组 ================= */
+.keyword-shell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+}
+.keyword-shell .command-input-keyword { flex: 1; min-width: 0; padding-right: 26px; }
+.keyword-history-toggle { width: 24px; height: 24px; color: var(--ink-muted); }
+.search-history-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.14);
+  padding: 5px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.search-history-cap {
+  padding: 5px 10px 3px;
+  font-size: var(--fs-2xs);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+.search-history-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border: none;
+  background: none;
+  border-radius: 5px;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.search-history-item:hover { background: var(--panel-muted); }
+/* 主按钮规格统一收口在 theme-modern-v2.css §1（accent 底 + var(--on-accent) 文字 + 统一呼吸），
+   此处只保留 search-run-button 特有字重，不再重复颜色/padding/hover。
+   2026-10-25：字重 550 → 500（用户要求「统一不要加粗字重」）。 */
+.theme-modern .search-run-button,
+.theme-modern .ghost-button.search-run-button {
+  font-weight: 500;
+}
+.btn-spinner {
+  /* 2026-10-25 修复「检索中按钮里看起来是一条竖线」（用户截图）：
+     根因是**整圈太淡、只有顶边清晰**，转起来只剩一段弧；动画定格那一帧
+     弧线正好在左侧竖直位置，肉眼就读成"一根竖线"，像个静止的光标。
+     原 40% 的整圈在深色 accent 实心按钮上几乎不可见（像素采样：环上只有
+     36% 达到可见白），而顶边是 100% 纯白 —— 对比过强但覆盖面太小。
+     修法：整圈提到 55%（底衬更明确，环的形状可辨），顶边仍用 --on-accent
+     纯色作"运动方向"指示；同时略加大尺寸与线宽，确保在 32px 按钮里看得清。 */
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, var(--on-accent) 55%, transparent);
+  border-top-color: var(--on-accent);
+  border-radius: 50%;
+  animation: slc-spin 0.7s linear infinite;
+  flex: none;
+  /* 深色实心按钮上的圆形指示器需要一点外发光才能在低对比主题下也辨识 */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-strong) 24%, transparent);
+}
+@keyframes slc-spin { to { transform: rotate(360deg); } }
+.toolbar-summary .summary-nav { display: inline-flex; align-items: center; gap: 1px; }
+.toolbar-summary .summary-nav .ghost-button { width: 20px; height: 20px; padding: 0; font-size: var(--fs-2xs); color: var(--ink-muted); border: none; background: none; }
+.toolbar-summary .summary-nav .ghost-button:hover { color: var(--ink); background: var(--panel-muted); }
+.toolbar-summary .summary-nav-count { font-family: var(--mono-font-family); font-size: var(--fs-2xs); color: var(--ink); min-width: 36px; text-align: center; }
+.summary-seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-s); overflow: hidden; }
+.summary-seg button {
+  height: 22px;
+  padding: 0 10px;
+  font-size: var(--fs-2xs);
+  border: none;
+  background: var(--panel);
+  color: var(--ink-soft);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.summary-seg button + button { border-left: 1px solid var(--line); }
+.summary-seg button.on { background: var(--ink); color: #fff; font-weight: 600; }
+
+/*
+
+检索第二批 · S4 切片条一行式（.slicebar）
+   结构：字节区间(mono) + 可拖拽进度槽(5px/拇指9x13) + 百分比 + 跳到尾部 + 状态 chip
+   ============================================================ */
+.slicebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+  min-width: 0;
+  white-space: nowrap;
+}
+.slicebar-range {
+  flex: none;
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-2xs);
+  color: var(--ink-soft);
+}
+.slicebar-range b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.slicebar-strack {
+  position: relative;
+  flex: 1;
+  min-width: 120px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--panel-muted);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+.slicebar-strack:active { cursor: grabbing; }
+.slicebar-strack-disabled { cursor: default; }
+.slicebar-strack-disabled:active { cursor: default; }
+.slicebar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.slicebar-thumb {
+  position: absolute;
+  top: -4px;
+  width: 9px;
+  height: 13px;
+  border-radius: 3px;
+  background: var(--accent);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--accent) 40%, transparent);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.slicebar-thumb-dragging {
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.slicebar-percent {
+  flex: none;
+  min-width: 36px;
+  text-align: right;
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-2xs);
+  color: var(--ink);
+}
+.slicebar-tail { flex: none; }
+.slicebar-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: var(--fs-2xs);
+  color: var(--ink-soft);
+}
+
+/* === 工具抽屉 === */
+.tool-drawer-seg {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  max-width: 62%;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  overflow: hidden;
+  background: var(--panel);
+}
+.tool-drawer-seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  font: inherit;
+  font-size: var(--fs-xs);
+  color: var(--ink-soft);
+  background: var(--panel);
+  border: none;
+  border-right: 1px solid var(--line);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tool-drawer-seg button:last-child { border-right: none; }
+.tool-drawer-seg button svg { flex: none; }
+.tool-drawer-seg button:hover:not(.on):not(:disabled) {
+  color: var(--accent);
+  background: var(--panel-muted);
+}
+.tool-drawer-seg button.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.tool-drawer-seg button:disabled {
+  color: var(--ink-muted);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.tool-drawer-popout { flex: none; }
+.tool-drawer-body {
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.tool-drawer-body > * {
+  flex: 1 1 0%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* --- 工具抽屉 · 监控趋势（ServerStatusPanel） --- */
+.server-status-trend {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--panel);
+  overflow: hidden;
+}
+.server-status-trend-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.server-status-trend-title {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.server-status-trend-note {
+  flex: 1 1 0%;
+  min-width: 0;
+  font-size: var(--fs-2xs);
+}
+
+/* --- S6 文件操作提权：行悬浮快捷操作组 --- */
+.theme-modern .file-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 2px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.theme-modern .file-row:hover .file-row-actions,
+.theme-modern .file-row-active .file-row-actions,
+.theme-modern .file-row:focus-within .file-row-actions {
+  opacity: 1;
+  pointer-events: auto;
+  background: var(--panel);
+}
+
+.theme-modern .file-row-actions .file-action-icon {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+}
+
+/* --- S6 文件表传输进度列 ---
+   列模板必须与实际渲染列数一致：传输列仅在该行有活动传输时渲染，
+   否则多出的模板列会当空列占位，把「名称」推开并造成勾选前后横向抖动。
+   默认 5 列（选择/名称/大小/修改时间/类型），有活动传输时 6 列。 */
+.theme-modern .file-table-head,
+.theme-modern .file-row {
+  grid-template-columns: 28px minmax(0, 1fr) 90px 130px 56px;
+}
+
+.theme-modern .file-table-head:has(.file-transfer-head-cell),
+.theme-modern .file-row:has(.file-transfer-cell) {
+  /* 6 列：选择 / 名称 / 传输 / 大小 / 修改时间 / 类型
+     轨道数必须与 FileBrowserTableRows 实际渲染的子元素数一致。
+     曾漏写末尾「类型」列 56px，导致第 6 个子元素落进隐式轨道、与选择列重叠；
+     修改时间列也须与默认态保持 130px 一致。 */
+  grid-template-columns: 28px minmax(0, 1fr) 200px 90px 130px 56px;
+}
+
+.theme-modern .file-transfer-head-cell {
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.theme-modern .file-transfer-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.theme-modern .file-transfer-track {
+  display: block;
+  width: 100%;
+  max-width: 156px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--panel-muted);
+  overflow: hidden;
+}
+
+.theme-modern .file-transfer-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent), #4aa3ff);
+  transform-origin: left center;
+  transition: transform 200ms ease;
+}
+
+.theme-modern .file-transfer-meta {
+  font-family: "Geist Mono", "SFMono-Regular", monospace;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.server-status-trend-range {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  overflow: hidden;
+}
+.server-status-trend-range button {
+  height: 20px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: var(--fs-2xs);
+  color: var(--ink-soft);
+  background: var(--panel);
+  border: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.server-status-trend-range button + button { border-left: 1px solid var(--line); }
+.server-status-trend-range button:hover:not(.on):not(:disabled) {
+  color: var(--accent);
+  background: var(--panel-muted);
+}
+.server-status-trend-range button.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.server-status-trend-range button:disabled {
+  color: var(--ink-muted);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.server-status-trend-cards {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.server-status-trend-card {
+  flex: 1 1 0%;
+  min-width: 0;
+  padding: 8px 10px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--panel);
+}
+.server-status-trend-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.server-status-trend-card-label {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.server-status-trend-card-win {
+  margin-left: auto;
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.server-status-trend-card-value {
+  margin: 1px 0 4px;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--ink);
+}
+.server-status-trend-spark {
+  display: block;
+  width: 100%;
+  height: 26px;
+}
+.server-status-trend-spark-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+/* --- S6 右键菜单分组与快捷键标注 --- */
+.theme-modern .context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.theme-modern .context-menu-key {
+  margin-left: auto;
+  padding-left: 16px;
+  font-family: "Geist Mono", "SFMono-Regular", monospace;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.theme-modern .context-menu-separator {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--line);
+}
+
+/* ================= S1 主框架还原：一行式工具栏 / 下划线页签 / 侧栏摘要 ================= */
+/* 流式原则：flex+wrap+min-width:0，控件 nowrap；窄屏整组换行，永不内部换行
+   ⚠️ 2026-10-28：本块是旧版残留，与 theme-modern-v2.css:545 的现行定义冲突
+   （v2 已改为 flex-wrap:nowrap!important 且无 padding/border-bottom）。
+   旧块的 border-bottom 让分割线只覆盖「命令栏自身宽度」（实测 left=260,
+   width=1224），而父级 .toolbar-panel 的内容区是 248+12 → 1484-12，
+   于是这条线左右各缩进 12px、不延伸到面板边缘 —— 用户反馈
+   「分割线没跟着按钮区域走，搜索区看着头重脚轻、上下不对称」。
+   处理：这里只保留布局相关声明，padding 与 border-bottom 交给
+   .toolbar-panel 统一承担（一条贯穿全宽的线，视觉上闭合）。 */
+.theme-modern .toolbar-commandbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 视图切换 = segmented（原型 .seg） */
+.theme-modern .toolbar-view-switch {
+  order: 0;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  overflow: hidden;
+  background: var(--panel);
+  flex: none;
+}
+.theme-modern .toolbar-view-switch-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--ink-soft);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.theme-modern .toolbar-view-switch-btn + .toolbar-view-switch-btn {
+  border-left: 1px solid var(--line);
+}
+.theme-modern .toolbar-view-switch-btn:hover:not(.is-active) {
+  background: var(--panel-muted);
+  color: var(--ink);
+  box-shadow: none;
+}
+.theme-modern .toolbar-view-switch-btn.is-active {
+  background: var(--ink);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+/* 搜索行 = flex 子项（覆盖 grid 基样式）
+   2026-10-25：flex 1 1 300px + min-width 230 → 1 1 auto + 0。
+   230px 硬下限会让窄屏下的输入框拒绝收缩，把右侧按钮挤到下一行
+   （用户反馈「小屏检索后按钮自己换行」）。改后由输入框吸收压缩。 */
+.theme-modern .toolbar-commandbar .toolbar-search-row {
+  order: 1;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 6px;
+}
+.theme-modern .toolbar-commandbar .keyword-shell {
+  flex: 1;
+  min-width: 0;
+}
+.theme-modern .toolbar-commandbar .command-input-keyword {
+  width: 100%;
+  /* 2026-10-25：整行控件统一 32px（与 tab 内容盒、文件过滤框、图标按钮等高）。
+     本条特异性 (0,3,0) 高于 `.theme-modern .command-input-keyword`（0,2,0），
+     原 30px 会盖掉那里的 32px —— 实测主搜索框仍是 30px 就是被这条吃掉。 */
+  height: 32px;
+}
+
+/* 右侧动作组 */
+.theme-modern .toolbar-commandbar .toolbar-search-actions {
+  order: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  /* margin-left:auto 已删（2026-11-02 chrome v1）：auto margin 先于 flex-grow
+     吸收空隙，会把检索行缩回 basis、在检索钮原位留空腔；检索行自身
+     flex-grow 吃满后动作组自然贴右 */
+}
+.theme-modern .toolbar-action-button {
+  white-space: nowrap;
+  height: 28px;
+}
+
+/* 摘要行 = rtools（完整占一行） */
+/* .toolbar-commandbar .toolbar-summary 已删除（2026-11-02 chrome v1）：
+   summary 行退役，命中导航 / 仅命中 seg 由 viewer-actions-strip 唯一承载 */
+.theme-modern .toolbar-summary > span:first-child {
+  color: var(--ink-soft);
+}
+.theme-modern .toolbar-summary .summary-nav-count { font-size: var(--fs-2xs); }
+
+/* 高级条件条完整换行 */
+.theme-modern .toolbar-commandbar .advanced-strip {
+  order: 4;
+  flex-basis: 100%;
+}
+
+/* 动作组保持单行（2026-10-25，强制收口）
+   背景：actions 的 flex 值被三处争抢 ——
+   ① .theme-modern .toolbar-commandbar .toolbar-search-actions { flex: none }（本文件 5619）
+   ② styles-sidepanel.css 的 @container slc-sp (max-width:559.9px) { flex: 1 1 100% }
+      该容器只在侧栏宿主定义；**桌面窗口没有 slc-sp 容器 → @container 退化为按视口判定**，
+      于是在 1100px 这种"远大于 560"的窗口里也会命中，把动作组撑成整行宽 100%，
+      输入框被压到 72px 下限。这正是用户截图里"输入框占一大块、按钮被顶走"的元凶。
+   ③ 各主题/断点的零散覆盖
+   这里用 !important 钉死本征宽度：动作组是固定宽图标集合，任何情况下都不该
+   grow/shrink 或占满整行；剩余宽度全部让给搜索行（输入框）去分配。 */
+.theme-modern .toolbar-commandbar .toolbar-search-actions {
+  flex: 0 0 auto !important;
+  flex-wrap: nowrap;
+  /* margin-left:auto 已删（2026-11-02）：auto margin 抢占空隙导致检索钮原位空腔，
+     右对齐改由检索行 flex-grow 吃满承担（见 align-controls.css 检索行规则） */
+}
+
+/* 窄屏（2026-10-25 改）：原策略是「动作组换行到第二行右对齐」，
+   即 @media(max-width:1180px) 时给 .toolbar-search-actions 设 flex-basis:100%，
+   强行独占一整行 —— 这正是用户反馈的「小屏下检索后按钮自己换行了」。
+   用户明确否定该策略：**应当压缩输入框宽度来腾空间，而不是把按钮甩到下一行**
+   （换行会让工具栏高度翻倍，检索/条件/动作被切散，操作路径变长）。
+   现改为：所有控件保持单行（外层已 nowrap），压缩全部由搜索行的
+   flex:1 1 auto + 输入框 min-width:72px 吸收；极端过窄时横向滚动兜底。
+   因此这里不再改变 order / flex-basis，只保留必要的最小间距收紧。 */
+@media (max-width: 1180px) {
+  .theme-modern .toolbar-commandbar {
+    gap: 6px;
+    /* 2026-10-28：padding 归零，与宽档一致（用户要求去掉 commandbar 的 padding；
+       横向留白统一由 .toolbar-panel 提供。窄档若保留 6px 10px，
+       小窗下会又冒出额外内边距，两档行为不一致）。 */
+    padding: 0;
+  }
+  .theme-modern .toolbar-commandbar .toolbar-search-actions {
+    gap: 4px;
+  }
+}
+
+/* 工作区页签 = 下划线式（隐藏“工作区/共N个”标签） */
+.theme-modern .workspace-session-strip-head { display: none; }
+.theme-modern .workspace-session-tabs { gap: 2px; }
+.theme-modern .workspace-session-tab {
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.theme-modern .workspace-session-tab:hover {
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--line-strong);
+  box-shadow: none;
+}
+.theme-modern .workspace-session-tab-active {
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--ink);
+  box-shadow: none;
+}
+.theme-modern .workspace-session-tab-active .workspace-session-tab-trigger {
+  color: var(--ink);
+  font-weight: 600;
+}
+.theme-modern .workspace-session-tab-trigger { color: var(--ink-soft); }
+
+/* 侧栏底部状态摘要行（点击展开概览） */
+.sidebar-status { cursor: pointer; }
+.sidebar-status .status-row { cursor: default; }
+.sidebar-status-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0;
+}
+.sidebar-status-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #c8ccd2;
+}
+.sidebar-status-dot.on {
+  background: var(--green-dot);
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.15);
+}
+.sidebar-status-sum {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-2xs);
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sidebar-status-sum b, .sidebar-status-toggle {
+  font-weight: 550;
+}
+.sidebar-status-toggle {
+  flex: none;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.sidebar-status:hover .sidebar-status-toggle { color: var(--ink); border-color: var(--line-strong); }
+.sidebar-status .sidebar-status-collapse {
+  margin-left: auto;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+/* ================= S1 细节补齐：命令面板 / 搜索框图标 / LIVE / 页签提示 ================= */
+.keyword-shell { position: relative; }
+.keyword-input-icon {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-muted);
+  display: inline-flex;
+  pointer-events: none;
+  z-index: 1;
+}
+.theme-modern .toolbar-commandbar .command-input-keyword { padding-left: 28px; padding-right: 50px; }
+.keyword-input-kbd {
+  position: absolute;
+  right: 26px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.kbd {
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-2xs);
+  color: var(--ink-soft);
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 4px;
+  line-height: 14px;
+}
+.theme-modern .toolbar-live-button { white-space: nowrap; }
+.theme-modern .toolbar-live-button.toolbar-live-on {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 32%, transparent);
+  background: color-mix(in srgb, var(--red) 6%, transparent);
+  font-weight: 650;
+}
+.live-pulse { animation: slc-live-pulse 1.4s ease-in-out infinite; }
+@keyframes slc-live-pulse { 50% { opacity: 0.35; } }
+/* .toolbar-palette-button 样式已删除（2026-10-25）：该按钮随「命令面板入口重复」
+   一并移除，入口保留在侧栏头部（.sidebar-head-buttons），此规则已无对应 DOM。 */
+
+
+/* 命令面板（原型 .palette） */
+.palette-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  /* 遮罩走 --overlay token（经典主题未定义该 token → 回退到原同值字面量，观感不变） */
+  background: var(--overlay, rgba(23, 23, 23, 0.28));
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 110px;
+}
+.palette-box {
+  width: min(560px, calc(100vw - 48px));
+  max-height: 420px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.palette-input-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 12px;
+  color: var(--ink-muted);
+}
+.palette-input-row svg { position: absolute; left: 11px; pointer-events: none; }
+.palette-input-row input {
+  flex: 1;
+  height: 38px;
+  padding: 0 12px 0 34px;
+  font: inherit;
+  font-size: var(--fs-sm);
+  border: 1px solid var(--line);
+  /* 圆角 --r-s = 6px（2026-11-09 搜索框统一；原 8px 与其他搜索框不一致） */
+  border-radius: var(--r-s);
+  background: var(--panel);
+  color: var(--ink);
+  outline: none;
+}
+.palette-input-row input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.palette-list { overflow-y: auto; padding: 0 8px 8px; min-height: 0; }
+.palette-cap {
+  padding: 8px 10px 2px;
+  font-size: var(--fs-2xs);
+  font-weight: 650;
+  color: var(--ink-muted);
+  letter-spacing: 0.06em;
+}
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  background: none;
+  border-radius: var(--r-s);
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.palette-item-sel { background: var(--accent-soft); }
+.palette-item-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.palette-item-sub { color: var(--ink-muted); font-size: var(--fs-xs); }
+.palette-item-hint { flex: none; font-family: var(--mono-font-family); font-size: var(--fs-2xs); color: var(--ink-muted); }
+.palette-empty { padding: 28px 12px; text-align: center; color: var(--ink-muted); font-size: var(--fs-xs); }
+
+/* ============================================================
+   设置中心 · 软件更新面板（settings-update-*，对齐 docs/prototypes/update-center-v1.html；
+   方案 docs/在线更新与打包方案.md §4.3。颜色/字号一律走 token。）
+   ============================================================ */
+.settings-update-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.settings-update-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 24px 26px;
+  min-height: 0;
+}
+
+.settings-update-inner {
+  /* 2026-10-25 用户反馈：软件更新页内容右侧没沾满（与「连接服务」同一问题）。
+     原 `max-width: 720px; margin: 0 auto` 让内容在宽窗口下居中缩成一条，
+     左右都留空白，与其它设置视图（偏好设置 / 安全 / 连接管理）的满宽布局
+     不一致。去掉限宽与居中，交由父级 .settings-update-scroll 的 padding 控制边距。 */
+  max-width: none;
+  margin: 0;
+}
+
+/* 卡片（原型 .card） */
+.settings-update-card {
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  margin-bottom: 14px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.settings-update-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-muted);
+}
+
+.settings-update-kicker {
+  font-size: var(--fs-2xs);
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+}
+
+.settings-update-hint {
+  margin-left: auto;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.settings-update-card-body {
+  padding: 14px 16px;
+}
+
+/* 徽标（原型 .badge：ok / warn / err / info / dim） */
+.settings-update-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-2xs);
+  border-radius: 999px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+  background: var(--panel);
+  white-space: nowrap;
+}
+
+.settings-update-badge-dot {
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.settings-update-badge-ok {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 25%, transparent);
+  background: color-mix(in srgb, var(--green) 6%, transparent);
+}
+.settings-update-badge-ok .settings-update-badge-dot {
+  background: var(--green-dot);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--green-dot) 18%, transparent);
+}
+
+.settings-update-badge-warn {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 25%, transparent);
+  background: var(--amber-soft);
+}
+.settings-update-badge-warn .settings-update-badge-dot { background: var(--amber); }
+
+.settings-update-badge-err {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 25%, transparent);
+  background: var(--red-soft);
+}
+.settings-update-badge-err .settings-update-badge-dot { background: var(--red); }
+
+.settings-update-badge-info {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 25%, transparent);
+  background: var(--accent-soft);
+}
+.settings-update-badge-info .settings-update-badge-dot {
+  background: var(--accent);
+  animation: settings-update-pulse 1.1s infinite;
+}
+@keyframes settings-update-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.settings-update-badge-dim { color: var(--ink-muted); }
+
+/* 状态主卡（原型 .hero） */
+.settings-update-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+/* 应用图标（与加载页 / icon.svg 同源）；旧版为硬编码「SL」文字徽标，现换真图标 */
+.settings-update-app-icon {
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(15, 32, 51, 0.14);
+}
+.settings-update-app-icon img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.settings-update-hero-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-update-hero-ver {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings-update-ver-cur {
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-xl);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.settings-update-ver-arrow {
+  color: var(--line-strong);
+  font-size: var(--fs-md);
+}
+
+.settings-update-ver-next {
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-xl);
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.settings-update-hero-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 5px;
+  flex-wrap: wrap;
+}
+
+.settings-update-hero-side {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.settings-update-last-check {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+/* Web / 扩展宿主：主按钮位置改为各自更新方式说明 */
+.settings-update-host-note {
+  max-width: 220px;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  text-align: right;
+  line-height: 1.55;
+}
+
+/* 主按钮（原型 .btn-primary / .btn-ghost） */
+.settings-update-btn {
+  font: inherit;
+  font-size: var(--fs-xs);
+  letter-spacing: -0.01em;
+  border-radius: var(--ctl-radius);
+  padding: 6px 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ctl-icon-gap);
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.settings-update-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.settings-update-btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 1px solid var(--accent);
+  /* 2026-10-25 统一不加粗字重（用户要求）：550 → 500 */
+  font-weight: 500;
+}
+.settings-update-btn-primary:hover:not(:disabled) {
+  /* ⚠️ 上方 .settings-exclusive button (0,2,1) 会压掉本按钮 (0,1,0) 的 accent 常态，
+     实际渲染 = 白底深字（用户所见）；若 hover 走 --accent-strong（深蓝）会变成
+     深底深字、文字不可读（用户反馈 2026-10-06）。hover 与设置区其它按钮
+     （.settings-exclusive .ghost-button:hover）一致用 panel-muted 浅底 + --ink 深字。 */
+  background: var(--panel-muted);
+  color: var(--ink);
+}
+
+.settings-update-btn-ghost {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.settings-update-btn-ghost:hover:not(:disabled) { background: var(--panel-muted); }
+
+/* unavailable / error 的原因行 */
+.settings-update-status-reason {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
+}
+.settings-update-status-reason-err { color: var(--red); }
+
+/* 下载进度（原型 .progress-wrap） */
+.settings-update-progress-wrap {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+
+.settings-update-progress-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 7px;
+}
+
+.settings-update-progress-title {
+  font-size: var(--fs-xs);
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.settings-update-progress-bytes {
+  margin-left: auto;
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.settings-update-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--panel-muted);
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.settings-update-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 72%, var(--on-accent)));
+  /* 宽度由 rAF 指数缓动逐帧写入（见 SmoothProgressFill），此处不做 CSS 补间 */
+  will-change: width;
+}
+
+/* 校验通过徽标：并入进度条顶行（不再单独占一行，避免下载完成时卡片增高抖动） */
+.settings-update-sha-chip {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-2xs);
+  color: var(--green);
+}
+.settings-update-sha-chip svg { flex: 0 0 auto; }
+
+/* 版本说明（原型 .notes-ver / .note-group） */
+.settings-update-notes-ver {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.settings-update-notes-v {
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.settings-update-notes-d {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+.settings-update-note-group {
+  margin-bottom: 10px;
+}
+.settings-update-note-group:last-child { margin-bottom: 0; }
+
+.settings-update-note-group-label {
+  font-size: var(--fs-2xs);
+  font-weight: 650;
+  color: var(--ink-muted);
+  letter-spacing: 0.05em;
+  margin-bottom: 4px;
+}
+
+.settings-update-note-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.settings-update-note-group li {
+  position: relative;
+  padding: 2.5px 0 2.5px 16px;
+  font-size: var(--fs-xs);
+  color: var(--ink);
+}
+.settings-update-note-group li::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 9px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+.settings-update-note-group-feat li::before { background: var(--accent); }
+.settings-update-note-group-fix li::before { background: var(--green-dot); }
+
+/* 状态卡头部的自动检查开关（对齐 VRC：开关常驻卡片头部，不占独立设置行） */
+.settings-update-head-switch {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.settings-update-head-switch-label {
+  font-size: var(--fs-2xs);
+  color: var(--ink-soft);
+}
+
+.settings-update-switch {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-muted);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+  flex: 0 0 auto;
+  padding: 0;
+}
+.settings-update-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--panel-strong);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 25%, transparent);
+  transition: left 0.15s;
+}
+.settings-update-switch.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.settings-update-switch.on::after { left: 16px; }
+
+.settings-update-src-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  max-width: 420px;
+}
+
+.settings-update-src-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-2xs);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  padding: 6px 10px;
+  background: var(--panel);
+  outline: none;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.settings-update-src-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.settings-update-src-input-invalid,
+.settings-update-src-input-invalid:focus {
+  border-color: var(--red);
+  box-shadow: 0 0 0 2px var(--red-soft);
+}
+
+/* 低频信息折叠（检查记录 / 更新源 / 关于）：默认收起，对齐 VRC 更新中心密度 */
+.settings-update-more {
+  /* 2026-10-28 对齐统一规范：圆角 --r-l(10px) → 8px、底色 --panel → --panel-strong。
+     原来它比同页其它卡片圆角大 2px、底色深一档，看起来「不像同一组」。
+     另加 margin-top：展开区上方与上一张卡留 14px，避免视觉上贴住。 */
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--panel-strong, var(--panel));
+  margin: 14px 0;
+}
+
+.settings-update-more > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  font-size: var(--fs-xs);
+  font-weight: 550;
+  color: var(--ink-soft);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.settings-update-more > summary::-webkit-details-marker { display: none; }
+.settings-update-more > summary::after {
+  content: "";
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--ink-muted);
+  border-bottom: 1.5px solid var(--ink-muted);
+  transform: rotate(45deg);
+  transition: transform 0.15s;
+}
+.settings-update-more[open] > summary::after { transform: rotate(225deg); }
+
+.settings-update-more-hint {
+  font-size: var(--fs-2xs);
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+.settings-update-more-body {
+  /* 2026-10-28 修复「展开后顶部缺少呼吸间距」（用户反馈图3）：
+     原 padding 是 0 16px 16px —— 顶部为 0，加上 border-top，
+     展开后第一个标题/卡片直接贴着那条分隔线，显得很挤。
+     现在顶部补 14px，与卡片之间的 14px 保持同一节奏。 */
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--line);
+}
+.settings-update-more-body .settings-update-card {
+  margin-top: 0;      /* 上间距交给 body padding 与 kicker 的 margin-bottom */
+  margin-bottom: 14px;
+}
+.settings-update-more-body .settings-update-card:last-child {
+  margin-bottom: 0;
+}
+
+.settings-update-card-last { margin-bottom: 0; }
+
+/* 检查记录（原型 .log-row） */
+.settings-update-log-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  font-size: var(--fs-xs);
+}
+.settings-update-log-row + .settings-update-log-row { border-top: 1px dashed var(--line); }
+
+.settings-update-log-time {
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  flex: 0 0 132px;
+}
+
+.settings-update-log-msg {
+  color: var(--ink-soft);
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-update-log-empty {
+  padding: 4px 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
+}
+
+/* 关于本软件（原型 .about-grid） */
+.settings-update-about-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 24px;
+}
+
+.settings-update-about-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: var(--fs-xs);
+}
+
+.settings-update-about-key {
+  flex: 0 0 92px;
+  color: var(--ink-muted);
+}
+
+.settings-update-about-value {
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-2xs);
+  color: var(--ink);
+  word-break: break-all;
+}
+
+/* rail 红点（原型 #rail-dot）：有更新时挂在「软件更新」rail 按钮右上角 */
+.settings-rail-item { position: relative; }
+
+.settings-update-rail-dot {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 15%, transparent);
+}
+
+/* 连接服务状态点：行尾垂直居中（在线绿 / 离线红 / 检查中琥珀），非角标——避免与更新提醒红点混淆 */
+.settings-service-rail-dot {
+  flex: 0 0 auto;
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+.settings-service-rail-dot-online {
+  background: var(--green);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 15%, transparent);
+}
+
+.settings-service-rail-dot-offline {
+  background: var(--red);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 15%, transparent);
+}
+
+.settings-service-rail-dot-checking {
+  background: var(--amber);
+}
+
+/* 侧栏设置齿轮入口的更新角标（有可用更新时显示） */
+.settings-gear-button {
+  position: relative;
+}
+
+.settings-gear-badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 0 2px var(--panel, #fff);
+}
+
+/* 重启遮罩（2026-10-05 重设计，原型 restart-preview.html 方案 A）：品牌实底，
+   不再透出背后内容（旧版 bg 92% 透明 + blur(4px) 被用户否决）。
+   与启动页（index.html #app-loading）同一套品牌语言：logo + 词标 + 版本徽标
+   + spinner + 恢复承诺。token 全跟随主题，暗色自动适配。
+   注：横向流光条已移除（与转圈动画重复），只保留 spinner 一种加载指示。 */
+.settings-update-restart-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--app-font-family, var(--font, -apple-system, "PingFang SC", sans-serif));
+}
+
+.restart-splash {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: settings-update-rise 0.4s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+@keyframes settings-update-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .restart-splash { animation: none; }
+}
+
+/* .restart-splash-logo / -row / -spin 已删除（2026-11-02）：
+   重启遮罩换统一 logo 加载语言（LogoLoader，styles-empty-state.css），
+   spinner 退役、徽标即唯一动效源。 */
+.restart-splash-word {
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.restart-splash-ver {
+  margin-top: 3px;
+  font-size: var(--fs-xs);
+  font-family: var(--mono-font-family, var(--mono, monospace));
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.restart-splash-status {
+  font-size: var(--fs-xs);
+  color: var(--ink-muted);
+}
+
+.restart-splash-restore {
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+  margin-top: 14px;
+  max-width: 260px;
+  line-height: 1.6;
+}
+
+/* ==========================================================================
+   连接管理 · 编辑表单内边距（2026-10-28）
+   --------------------------------------------------------------------------
+   用户反馈「编辑页面也没有呼吸间距」。
+   实测：.conn-detail-body .settings-card { padding: 0 }（上一轮为去掉旧的
+   12px 20px 而改成 0），但表单内容 .settings-form-grid 自身 padding 也是 0，
+   于是所有输入框贴在卡片边缘（首字段 leftOffset 仅 1px）。
+   修法：给表单网格与单列字段补 14px 15px 内边距，与卡片头的 11px 15px 对齐。
+   ========================================================================== */
+.conn-detail-body .settings-card > .settings-form-grid {
+  padding: 14px 15px;
+}
+.conn-detail-body .settings-card > .settings-form-grid + .settings-form-grid {
+  padding-top: 0;
+}
+/* 表单里直接挂在卡片下的单行字段（非 grid 容器） */
+.conn-detail-body .settings-card > .settings-field,
+.conn-detail-body .settings-card > label.settings-field {
+  padding: 0 15px;
+}
+.conn-detail-body .settings-card > .settings-field:first-of-type {
+  padding-top: 14px;
+}
+.conn-detail-body .settings-card > .settings-field:last-of-type {
+  padding-bottom: 14px;
+}
+/* 表单底部若有说明/测试结果块，补左右与底边距 */
+/* 2026-10-28：与 .settings-form-grid 的 15px 内边距对齐（原来 16px，差 1px） */
+.conn-detail-body .settings-card > .settings-draft-test,
+.conn-detail-body .settings-card > .settings-note-box {
+  margin: 10px 15px 15px;
+}
+
+@media (max-width: 900px) {
+  .conn-detail-body .settings-card > .settings-form-grid { padding: 12px 12px; }
+  .conn-detail-body .settings-card > .settings-field { padding: 0 12px; }
+  .conn-detail-body .settings-card > .settings-draft-test,
+  .conn-detail-body .settings-card > .settings-note-box { margin: 8px 12px 12px; }
+}

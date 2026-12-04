@@ -1,0 +1,125 @@
+/* 主题变量初值（主题类 .theme-modern.ui-theme-* 会整体覆盖本组）。
+   2026-10-28 修正三处：
+   ① 原值是独立的一套「冷蓝灰」（#e3e7eb / #f2f4f6 / #1f2a37 / #254a6c），
+      与 sage / sand / basalt 等暖色主题完全不搭。html/body 在主题类挂载前
+      先读到这套值 → 实测 body 与一层匿名 div 是 rgb(227,231,235) 冷蓝灰，
+      在暖色界面里成为一块外来色温的底色。
+      改为取 geist 中性初值（与 theme-modern.css :root 一致），暖色主题覆盖后
+      不会有冷色残留。
+   ② `--line: var(--line)` 与 `--accent: var(--accent)` 是自引用 ——
+      CSS 自定义属性自引用属于循环依赖，声明无效，导致 :root 层这两个 token
+      缺失（任何在主题类之外使用它们的元素会拿到空值）。改为显式给值。
+   ③ `--shell-ink: var(--line)` 语义错误（终端前景色取描边色），一并修正。 */
+:root {
+  --bg: #f7f7f4;
+  --panel: #fcfcf8;
+  --panel-strong: var(--panel);
+  --panel-muted: #f0f0ec;
+  --ink: #1c1e1a;
+  --ink-soft: #5f635c;
+  --ink-muted: #8b8f86;
+  --line: #e2e3da;
+  --line-strong: #c9cbbf;
+  /* 2026-10-28：--accent / --accent-strong 由纯蓝改成暖墨绿。
+     原值 #0070f3 / #0060df 是 Vercel 蓝，作为 :root 初值会在主题类挂载前
+     被按钮、焦点环等元素读到，形成「明明选了 sage/graphite 主题，却看到
+     一圈蓝色边框」的问题（用户截图实测 #3060d8）。此处与 geist 主题对齐。 */
+  --accent: #3b6b5a;
+  --accent-strong: #2e5748;
+  --accent-soft: rgba(59, 107, 90, 0.10);
+  --green: #22703f;
+  --shell: #0a0a0a;
+  --shell-soft: #111111;
+  --shell-ink: #d7dde5;
+  --log-font-size: 12px;
+  --terminal-font-size: 11px;
+  font-family: "SF Pro SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  background: var(--bg);
+  /* 固定视口工作台：页面级永不滚动（内部滚动容器各自负责）。
+     否则终端等面板把布局撑高时，窗口右缘会出现一条与深色终端区
+     相邻的页面滚动条（深色主题下呈 #0a0a0a，形成「色差带」）。 */
+  overflow: hidden;
+}
+
+body {
+  color: var(--ink);
+  overflow: hidden;
+  font-weight: 400;
+}
+
+html:has(.pip-standalone),
+html:has(.pip-standalone) body,
+html:has(.pip-standalone) #root {
+  /* 弹出小窗跟随主题底色；终端小窗单独保持深色（见下） */
+  background: var(--bg, #fafafa);
+}
+
+html:has(.pip-terminal-standalone),
+html:has(.pip-terminal-standalone) body,
+html:has(.pip-terminal-standalone) #root {
+  background: var(--shell);
+}
+
+.instant-tooltip {
+  z-index: 9999;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 6px 9px;
+  border-radius: var(--r-s);
+  background: var(--panel, #ffffff);
+  color: var(--ink, #1f2a37);
+  font-size: var(--fs-2xs, 11px);
+  line-height: 1.35;
+  white-space: normal;
+  word-break: break-word;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 14px rgba(15, 23, 42, 0.18));
+}
+
+/* 箭头定位（2026-10-23 修复「tooltip 箭头方向反了」）：
+   floating-ui 的 arrow 中间件对 top/bottom 定位**只返回 x**（对齐轴），
+   `middlewareData.arrow.y` 对这两种定位恒为 undefined —— 所以 JS 侧从未给箭头
+   设过 top。而 .instant-tooltip-arrow 只有 position:absolute、没有 top/bottom，
+   绝对定位在两个方向都缺省时会**回落到静态位置**（即文字之后的气泡底部）。
+   结果：气泡在图标下方时，箭头本该贴气泡上边缘，却画到了下边缘 → 看着方向反了。
+   修法：按气泡方向把箭头钉到正确的那条边。菱形（rotate 45°）一半嵌入气泡内、
+   与气泡同色融为一体，露出的一半就是朝外的三角，故旋转值不变。 */
+.instant-tooltip-arrow {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background: inherit;
+  pointer-events: none;
+  transform: rotate(45deg);
+}
+
+/* 顶部气泡（气泡在锚点上方）：箭头贴气泡**下**边缘，朝下指向锚点 */
+.instant-tooltip:not(.instant-tooltip-below) .instant-tooltip-arrow {
+  bottom: -4px;
+}
+
+/* 底部气泡（气泡在锚点下方）：箭头贴气泡**上**边缘，朝上指向锚点 */
+.instant-tooltip-below .instant-tooltip-arrow {
+  top: -4px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}

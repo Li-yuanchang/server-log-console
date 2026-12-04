@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>机甲动作原型 · Snipefish</title>
+  <style>
+    :root{color-scheme:dark;--bg:#080d14;--surface:#111a25;--line:#263444;--ink:#e8f2f8;--muted:#899cac}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 48% -20%,#183249 0,transparent 48%),var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
+    button,input{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid #79c9ec;outline-offset:3px}
+    header{max-width:1240px;margin:0 auto;padding:46px 28px 25px}.eyebrow{font:600 11px/1.4 ui-monospace,SFMono-Regular,monospace;letter-spacing:.24em;color:#73bcd3}h1{font-size:clamp(28px,4vw,46px);line-height:1.1;letter-spacing:-.05em;margin:14px 0 12px;font-weight:710}header p{max-width:690px;color:#a8bac9;margin:0;font-size:15px}
+    .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:25px}.toolbar button,.controls button{border:1px solid #385063;background:#162634;color:#dcecf4;border-radius:8px;padding:8px 13px}.toolbar button:hover,.controls button:hover{background:#234052}.toolbar .active{background:#d3e6ed;color:#10202a;border-color:#d3e6ed}.toolbar label{color:#a9bdc9;margin-left:12px}.toolbar input{accent-color:#80d7e9;vertical-align:middle;width:105px}
+    main{max-width:1240px;padding:0 28px 60px;margin:auto}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px}.card{--accent:#69c9ed;--accent2:#dceef7;position:relative;overflow:hidden;background:linear-gradient(145deg,#14202d,#101822 70%);border:1px solid var(--line);border-radius:14px;min-height:390px}.card:nth-child(5){grid-column:span 2}.card:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 37%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 49%)}
+    .card-head{display:flex;justify-content:space-between;align-items:flex-start;padding:20px 23px 0;position:relative}.number{font:600 11px ui-monospace,SFMono-Regular,monospace;color:var(--accent);letter-spacing:.16em}.card h2{font-size:22px;letter-spacing:-.03em;margin:4px 0 0}.type{font:600 10px ui-monospace,SFMono-Regular,monospace;color:#94a9b9;border:1px solid #344756;padding:5px 7px;border-radius:4px;letter-spacing:.08em}
+    .stage{position:relative;height:240px;display:grid;place-items:center;isolation:isolate}.stage:before{content:"";position:absolute;width:290px;height:155px;border:1px solid #253d4c;border-radius:50%;transform:rotateX(65deg) translateY(110px);background:radial-gradient(ellipse,#2a54615c,transparent 67%)}.stage:after{content:"";position:absolute;width:420px;height:1px;background:linear-gradient(90deg,transparent,#466072,transparent);bottom:24px;opacity:.5}.mecha{width:280px;height:236px;position:relative;z-index:1;overflow:visible;filter:drop-shadow(0 14px 12px #03080dd9)}.floor{stroke:#88bad2;stroke-opacity:.27;stroke-width:1}
+    .card-foot{display:flex;gap:14px;justify-content:space-between;align-items:center;padding:0 23px 19px;position:relative}.desc{color:#a5b7c5;font-size:12px;max-width:315px;line-height:1.6}.controls{display:flex;gap:5px;flex-shrink:0}.controls button{padding:6px 9px;font-size:11px}.controls button[aria-pressed=true]{color:#15242b;background:var(--accent);border-color:var(--accent)}
+    .mini{display:flex;align-items:center;gap:10px;margin:0 23px 17px;padding:9px 12px;border-top:1px solid #293745;border-bottom:1px solid #293745}.mini span{color:#8199a8;font:10px ui-monospace,SFMono-Regular,monospace;letter-spacing:.08em}.mini .icon{width:48px;height:48px;flex:none;overflow:visible}.mini .note{color:#9db1bd;font-size:11px}.mini strong{color:var(--accent);font-weight:600}
+    footer{max-width:1240px;margin:auto;padding:0 28px 50px;color:#8da2b0;font-size:12px}footer a{color:#87c9df}footer p{margin:5px 0}
+    @media(max-width:800px){header{padding:30px 17px 22px}main{padding:0 17px 40px}.grid{grid-template-columns:1fr}.card:nth-child(5){grid-column:auto}.card{min-height:0}.card-foot{display:block}.controls{margin-top:10px}.stage{height:220px}}
+    @media(prefers-reduced-motion:reduce){.mecha{transition:none}}
+    .armor{fill:var(--a);stroke:var(--a2);stroke-width:1.5;stroke-linejoin:round}.panel{fill:var(--d);stroke:var(--a);stroke-width:1.5;stroke-linejoin:round}.shadow{fill:#10212c;stroke:#405564;stroke-width:2}.deep{fill:#152a38}.light{fill:none;stroke:var(--a2);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}.glass{fill:#173c4f;stroke:var(--a2);stroke-width:1.7}.edge{fill:none;stroke:var(--a2);stroke-width:1.5;stroke-linecap:round}.tire{fill:#0a1118;stroke:var(--a);stroke-width:3}.rim{fill:#294050;stroke:var(--a2);stroke-width:2}.hub{fill:var(--a2)}.trim{fill:var(--d);stroke:var(--a2);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  </style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">SNIPEFISH / MOTION STUDY 01</div>
+  <h1>机甲小精灵 · 变形动作原型</h1>
+  <p>五套独立造型与载具结构。每个原型都用同一组分件从站立姿态折叠成载具；可播放、反向、暂停，也能拖动进度观察每一步。下方 48px 是实际悬浮尺寸。</p>
+  <div class="toolbar"><button id="allPlay" class="active">全部播放</button><button id="allRobot">站立姿态</button><button id="allVehicle">载具姿态</button><label for="scrub">动作进度 <input id="scrub" type="range" min="0" max="100" value="0"></label><label for="speed">速度 <input id="speed" type="range" min="35" max="180" value="100"></label></div>
+</header>
+<main><div id="grid" class="grid"></div></main>
+<footer><p>设计研究：参考 <a href="https://github.com/Shivanag007/Transformer-Cards" target="_blank" rel="noopener">Transformer Cards</a> 的状态展示思路、<a href="https://animejs.com/documentation/animation/" target="_blank" rel="noopener">Anime.js 动画文档</a> 的分段时间轴，以及 <a href="https://css-tricks.com/guide-svg-animations-smil/" target="_blank" rel="noopener">SVG 动画指南</a> 的分件运动。造型与图形均为本页原创。</p><p>这是独立原型，没有接入设置页。选定外形与动作后再制作产品内的小尺寸版本。</p></footer>
+<script>
+const designs=[
+  {id:'convoy',name:'01 / 铁卫',kind:'重载牵引车',accent:'#67c8ec',accent2:'#e7f5fb',dark:'#235675',title:'双肩排气管 · 宽胸车窗 · 直立轮组',vehicle:'truck',motif:'windshield',description:'车头翻折为胸甲，车厢左右收进肩部，四轮落地后头部藏入驾驶舱。'},
+  {id:'vector',name:'02 / 矢量',kind:'低底盘跑车',accent:'#f16f62',accent2:'#ffdcc5',dark:'#913b40',title:'楔形车鼻 · 流线臂甲 · 窄腰',vehicle:'sport',motif:'chevron',description:'前脸下压为车鼻，臂甲转成侧裙，双腿并拢接成低矮的车尾。'},
+  {id:'terrain',name:'03 / 岩虎机',kind:'越野侦察车',accent:'#c8d278',accent2:'#f5ebc3',dark:'#68734b',title:'外露轮胎 · 棱角护杠 · 高底盘',vehicle:'rover',motif:'grille',description:'肩轮向外展开，胸部下降形成发动机盖，脚部翻出后护杠。'},
+  {id:'bulwark',name:'04 / 壁垒',kind:'装甲运输车',accent:'#d89f66',accent2:'#ffe3b6',dark:'#7b5a42',title:'厚重装甲 · 六轮轮廓 · 方形驾驶舱',vehicle:'armored',motif:'shield',description:'背部装甲覆盖头顶，双臂锁在侧舱，腿甲闭合为宽体底盘。'},
+  {id:'pulse',name:'05 / 脉冲',kind:'未来电驱车',accent:'#a88bf4',accent2:'#e5d9ff',dark:'#584885',title:'发光轮圈 · 分体前脸 · 悬浮车身',vehicle:'electric',motif:'split',description:'两片胸甲滑向车头，轮组旋出并与悬浮底板对齐，尾翼从肩部展开。'}
+];
+const poses={
+ robot:{head:[120,39,0,1,1],torso:[120,91,0,1,1],hip:[120,133,0,1,1],leftArm:[62,96,-8,1,1],rightArm:[178,96,8,1,1],leftLeg:[96,178,0,1,1],rightLeg:[144,178,0,1,1],leftWheel:[46,102,0,1,1],rightWheel:[194,102,0,1,1],rearWheelL:[93,178,0,.7,.7],rearWheelR:[147,178,0,.7,.7],roof:[120,66,0,.85,.7],nose:[120,115,0,.8,.8],wingL:[47,67,-14,.8,.8],wingR:[193,67,14,.8,.8]},
+ truck:{head:[116,125,0,.58,.58],torso:[91,139,90,.87,.88],hip:[154,148,90,.75,.65],leftArm:[173,128,90,.83,.62],rightArm:[173,158,90,.83,.62],leftLeg:[187,140,90,.76,.8],rightLeg:[210,140,90,.76,.8],leftWheel:[61,169,0,1,1],rightWheel:[186,169,0,1,1],rearWheelL:[147,169,0,.95,.95],rearWheelR:[212,169,0,.95,.95],roof:[79,110,0,1.2,.8],nose:[53,149,90,.9,.8],wingL:[128,116,0,.9,.7],wingR:[177,116,0,.9,.7]},
+ sport:{head:[120,135,0,.3,.45],torso:[104,141,90,.68,.95],hip:[170,145,90,.7,.55],leftArm:[145,126,90,.9,.57],rightArm:[145,158,90,.9,.57],leftLeg:[185,145,90,.78,.45],rightLeg:[209,145,90,.78,.45],leftWheel:[69,165,0,1,1],rightWheel:[184,165,0,1,1],rearWheelL:[72,165,0,.8,.8],rearWheelR:[200,165,0,.8,.8],roof:[130,118,0,1,.54],nose:[54,146,90,.7,.85],wingL:[185,120,0,1.1,.55],wingR:[206,122,0,1.1,.55]},
+ rover:{head:[101,127,0,.55,.55],torso:[112,138,90,.76,.8],hip:[166,146,90,.7,.65],leftArm:[74,118,87,.8,.75],rightArm:[182,126,90,.8,.7],leftLeg:[186,146,90,.8,.6],rightLeg:[208,146,90,.8,.6],leftWheel:[65,165,0,1.3,1.3],rightWheel:[182,165,0,1.3,1.3],rearWheelL:[63,165,0,.85,.85],rearWheelR:[199,165,0,.9,.9],roof:[122,109,0,.8,.7],nose:[57,144,90,.8,.9],wingL:[155,113,0,.8,.8],wingR:[192,113,0,.8,.8]},
+ armored:{head:[94,118,0,.55,.6],torso:[101,140,90,.85,.96],hip:[160,144,90,.85,.8],leftArm:[168,114,90,1,.7],rightArm:[168,161,90,1,.7],leftLeg:[194,144,90,.85,.75],rightLeg:[213,144,90,.85,.75],leftWheel:[61,170,0,1.06,1.06],rightWheel:[185,170,0,1.06,1.06],rearWheelL:[145,170,0,1.06,1.06],rearWheelR:[214,170,0,1.06,1.06],roof:[129,109,0,1.25,.8],nose:[56,147,90,.9,.9],wingL:[174,108,0,1.1,.8],wingR:[207,108,0,1.1,.8]},
+ electric:{head:[118,138,0,.4,.5],torso:[108,140,90,.8,.87],hip:[166,144,90,.75,.55],leftArm:[133,125,90,.84,.54],rightArm:[133,159,90,.84,.54],leftLeg:[183,146,90,.76,.43],rightLeg:[208,146,90,.76,.43],leftWheel:[66,165,0,.93,.93],rightWheel:[184,165,0,.93,.93],rearWheelL:[65,165,0,.85,.85],rearWheelR:[199,165,0,.85,.85],roof:[130,119,0,1.1,.58],nose:[51,147,90,.73,.9],wingL:[185,115,0,1,.5],wingR:[211,115,0,1,.5]}
+};
+const body={
+ head:`<path class="armor" d="M-15-13 0-19 15-13 17 9 8 17-8 17-17 9Z"/><path class="deep" d="M-11-4-5-8H5l6 4-3 10H-8Z"/><path class="light" d="M-10 0-2 2 0 5 2 2 10 0 7 7-7 9 0 7-7 9-10 7Z"/><path class="edge" d="M-16-12-21-19M16-12 21-19M-5 14H5"/>`,
+ torso:`<path class="shadow" d="M-33-35 33-35 36 19 22 40-22 40-36 19Z"/><path class="armor" d="M-32-34 0-27 32-34 33 10 19 26-19 26-33 10Z"/><path class="panel" d="M-26-25-3-19-6 5-25 8ZM26-25 3-19 6 5 25 8Z"/><path class="light" d="M-8 11 0 6 8 11 6 19-6 19Z"/><path class="edge" d="M-31 11-18 28H18l13-17M-17 33H17"/>`,
+ hip:`<path class="shadow" d="M-24-15 24-15 28 12 14 19-14 19-28 12Z"/><path class="armor" d="M-22-13 22-13 25 8 10 16-10 16-25 8Z"/><path class="light" d="M-9-3H9l-4 8H-5Z"/>`,
+ leftArm:`<path class="shadow" d="M-15-35 15-35 18-17 15 24 10 37-12 37-19 26-18-17Z"/><path class="armor" d="M-15-32 10-34 16-18 12 5-12 9-18-18Z"/><path class="panel" d="M-14 13 12 9 10 28-9 31-16 23Z"/><path class="light" d="M-10-17 8-19M-7 20 6 18"/>`,
+ rightArm:`<path class="shadow" d="M-15-35 15-35 18-17 19 26 12 37-10 37-15 24-18-17Z"/><path class="armor" d="M-10-34 15-32 18-18 12 9-12 5-16-18Z"/><path class="panel" d="M-12 9 14 13 16 23 9 31-10 28Z"/><path class="light" d="M-8-19 10-17M-6 18 7 20"/>`,
+ leftLeg:`<path class="shadow" d="M-17-42 15-42 17 3 14 41-23 41-20 29-19-4Z"/><path class="armor" d="M-16-40 12-40 15-7-16-4Z"/><path class="panel" d="M-16 2 14-1 12 23-18 26Z"/><path class="armor" d="M-19 28 13 26 20 42-25 42Z"/><path class="light" d="M-12 12 8 10"/>`,
+ rightLeg:`<path class="shadow" d="M-15-42 17-42 19-4 20 29 23 41-14 41-17 3Z"/><path class="armor" d="M-12-40 16-40 16-4-15-7Z"/><path class="panel" d="M-14-1 16 2 18 26-12 23Z"/><path class="armor" d="M-13 26 19 28 25 42-20 42Z"/><path class="light" d="M-8 10 12 12"/>`,
+ leftWheel:`<circle r="17" class="tire"/><circle r="11" class="rim"/><path class="light" d="M-8 0H8M0-8V8"/><circle r="3" class="hub"/>`,
+ rightWheel:`<circle r="17" class="tire"/><circle r="11" class="rim"/><path class="light" d="M-8 0H8M0-8V8"/><circle r="3" class="hub"/>`,
+ rearWheelL:`<circle r="17" class="tire"/><circle r="11" class="rim"/><path class="light" d="M-8 0H8M0-8V8"/><circle r="3" class="hub"/>`,
+ rearWheelR:`<circle r="17" class="tire"/><circle r="11" class="rim"/><path class="light" d="M-8 0H8M0-8V8"/><circle r="3" class="hub"/>`,
+ roof:`<path class="shadow" d="M-37-15-20-27H20L37-15 40 14-40 14Z"/><path class="armor" d="M-35-14-20-25H20L35-14 37 9-37 9Z"/><path class="glass" d="M-17-20H17L25-9H-25Z"/><path class="edge" d="M-28 12H28"/>`,
+ nose:`<path class="shadow" d="M-26-16 26-16 34 5 25 23-25 23-34 5Z"/><path class="armor" d="M-25-16 25-16 33 5 24 18-24 18-33 5Z"/><path class="glass" d="M-19-8H19l7 8H-26Z"/><path class="light" d="M-28 9-17 12M28 9 17 12"/>`,
+ wingL:`<path class="shadow" d="M-12-19 16-14 23 17-13 17Z"/><path class="armor" d="M-11-17 14-12 20 14-12 14Z"/><path class="edge" d="M-7-10 9-7"/>`,
+ wingR:`<path class="shadow" d="M12-19-16-14-23 17 13 17Z"/><path class="armor" d="M11-17-14-12-20 14 12 14Z"/><path class="edge" d="M7-10-9-7"/>`
+};
+const marks={windshield:`<path d="M101 82h38l-4 13h-30Z"/>`,chevron:`<path d="m98 86 22 13 22-13-22 5Z"/>`,grille:`<path d="M105 83h30M105 89h30M105 95h30"/>`,shield:`<path d="m120 81 15 5-3 11-12 8-12-8-3-11Z"/>`,split:`<path d="m105 84 12 5-5 11-13-7Zm30 0-12 5 5 11 13-7Z"/>`};
+poses.robot.variant=[120,90,0,1,1]; for(const pose of Object.values(poses)){if(!pose.variant)pose.variant=[120,129,90,.65,.65]}
+const grid=document.querySelector('#grid');
+function svg(d,small=false){
+  let parts=Object.entries(body).map(([name,markup])=>`<g class="part" data-part="${name}">${markup}</g>`).join('');
+  const variants={
+    convoy:`<path class="trim" d="M44 45V17h8v28m136 0V17h8v28M94 58 82 34h-7l8 34m63-10 12-24h7l-8 34"/><path class="glass" d="M100 73h17v12h-17zm23 0h17v12h-17z"/>`,
+    vector:`<path class="trim" d="m40 68-17-26 38 17m139 9 17-26-38 17M106 24l14-14 14 14M97 84l23 16 23-16"/><path class="light" d="m97 100 23 10 23-10"/>`,
+    terrain:`<path class="trim" d="M28 69 17 38l28 14m167 17 11-31-28 14M90 40 77 23l25 12m48 5 13-17-25 12"/><path class="light" d="M99 78h42m-42 7h42m-42 7h42"/>`,
+    bulwark:`<path class="trim" d="M25 43h34v18H25zm156 0h34v18h-34zM88 37h64v19H88zM88 116l-15 9m79-9 15 9"/><path class="glass" d="M109 67h22v18h-22z"/>`,
+    pulse:`<path class="trim" d="M55 45 32 19l9 47m144-21 23-26-9 47M104 27 120 6l16 21"/><path class="light" d="m95 77 18 4-7 17-13-5m52-16-18 4 7 17 13-5"/>`
+  };
+  return `<svg class="${small?'icon':'mecha'}" viewBox="0 0 240 230" role="img" aria-label="${d.name}变形动画" style="--a:${d.accent};--a2:${d.accent2};--d:${d.dark}"><path class="floor" d="M30 221H210"/>${parts}<g class="variant" data-part="variant"><g transform="translate(-120 -90)">${variants[d.id]}</g></g></svg>`
+}
+grid.innerHTML=designs.map((d,i)=>`<article class="card" data-id="${d.id}" style="--accent:${d.accent};--accent2:${d.accent2}"><div class="card-head"><div><span class="number">PROTOTYPE / 0${i+1}</span><h2>${d.name}</h2></div><span class="type">${d.kind}</span></div><div class="stage">${svg(d)}</div><div class="mini"><span>48PX<br>实寸</span>${svg(d,true)}<div class="note"><strong>${d.title}</strong><br>小尺寸预览同步播放</div></div><div class="card-foot"><div class="desc">${d.description}</div><div class="controls"><button data-action="reverse" title="倒放变形">↩ 倒放</button><button data-action="play" aria-pressed="true">Ⅱ 暂停</button><button data-action="forward" title="播放变形">变形 ↪</button></div></div></article>`).join('');
+const state=new Map(designs.map((d,i)=>[d.id,{p:i*.13,dir:1,playing:true}]));let speed=1,last=performance.now();
+const robotOverrides={
+ convoy:{torso:[120,91,0,1.13,1.08],head:[120,38,0,.95,.95],leftArm:[56,95,-8,1.12,1.08],rightArm:[184,95,8,1.12,1.08],leftLeg:[95,178,0,1.08,1],rightLeg:[145,178,0,1.08,1],leftWheel:[42,100,0,1,1],rightWheel:[198,100,0,1,1]},
+ vector:{head:[120,41,0,.8,.88],torso:[120,90,0,.8,.94],hip:[120,131,0,.77,.84],leftArm:[70,91,-18,.77,.91],rightArm:[170,91,18,.77,.91],leftLeg:[103,177,-4,.78,1.08],rightLeg:[137,177,4,.78,1.08],leftWheel:[61,103,0,.8,.8],rightWheel:[179,103,0,.8,.8],wingL:[41,63,-30,.85,.85],wingR:[199,63,30,.85,.85]},
+ terrain:{head:[120,51,0,.96,.9],torso:[120,100,0,1.18,.83],hip:[120,138,0,1.06,.94],leftArm:[50,105,-21,1.05,.88],rightArm:[190,105,21,1.05,.88],leftLeg:[95,179,-6,1, .87],rightLeg:[145,179,6,1,.87],leftWheel:[37,113,0,1.3,1.3],rightWheel:[203,113,0,1.3,1.3]},
+ bulwark:{head:[120,52,0,.85,.85],torso:[120,104,0,1.28,1.13],hip:[120,144,0,1.25,1.1],leftArm:[47,101,-8,1.22,1.16],rightArm:[193,101,8,1.22,1.16],leftLeg:[94,181,0,1.18,.9],rightLeg:[146,181,0,1.18,.9],leftWheel:[36,116,0,1.15,1.15],rightWheel:[204,116,0,1.15,1.15],roof:[120,70,0,1.15,.86]},
+ pulse:{head:[120,35,0,.78,.85],torso:[120,85,0,.82,1.02],hip:[120,130,0,.8,.8],leftArm:[67,94,-24,.77,1.02],rightArm:[173,94,24,.77,1.02],leftLeg:[103,179,-8,.78,1.08],rightLeg:[137,179,8,.78,1.08],leftWheel:[52,106,0,.9,.9],rightWheel:[188,106,0,.9,.9],wingL:[53,52,-32,1.2,1],wingR:[187,52,32,1.2,1]}
+};
+const ease=t=>t*t*(3-2*t);const lerp=(a,b,t)=>a+(b-a)*t;
+function transform(svgNode,pose,amt,robot){svgNode.querySelectorAll('[data-part]').forEach(node=>{let a=robot[node.dataset.part]||poses.robot[node.dataset.part],b=pose[node.dataset.part];
+ const order={head:[.03,.45],roof:[.02,.43],wingL:[.06,.55],wingR:[.06,.55],leftArm:[.18,.67],rightArm:[.18,.67],torso:[.22,.76],nose:[.23,.74],hip:[.33,.82],leftLeg:[.39,.92],rightLeg:[.39,.92],leftWheel:[.51,1],rightWheel:[.51,1],rearWheelL:[.51,1],rearWheelR:[.51,1],variant:[0,.38]};
+ let [from,to]=order[node.dataset.part],p=ease(Math.max(0,Math.min(1,(amt-from)/(to-from))));let v=a.map((x,i)=>lerp(x,b[i],p));node.setAttribute('transform',`translate(${v[0].toFixed(2)} ${v[1].toFixed(2)}) rotate(${v[2].toFixed(2)}) scale(${v[3].toFixed(3)} ${v[4].toFixed(3)})`);if(node.dataset.part==='variant')node.style.opacity=String(Math.max(0,1-amt*2.5))});}
+function draw(){designs.forEach(d=>{let card=grid.querySelector(`[data-id="${d.id}"]`),s=state.get(d.id);card.querySelectorAll('svg').forEach(n=>transform(n,poses[d.vehicle],s.p,robotOverrides[d.id]));card.querySelector('[data-action="play"]').textContent=s.playing?'Ⅱ 暂停':'▶ 播放';card.querySelector('[data-action="play"]').setAttribute('aria-pressed',s.playing)})}
+function tick(now){let dt=Math.min((now-last)/1000,.05);last=now;for(let s of state.values()){if(!s.playing)continue;s.p+=s.dir*dt*.36*speed;if(s.p>=1){s.p=1;s.dir=-1}else if(s.p<=0){s.p=0;s.dir=1}}draw();requestAnimationFrame(tick)}requestAnimationFrame(tick);
+grid.addEventListener('click',e=>{let button=e.target.closest('button[data-action]');if(!button)return;let s=state.get(button.closest('.card').dataset.id);if(button.dataset.action==='play')s.playing=!s.playing;else{s.playing=true;s.dir=button.dataset.action==='reverse'?-1:1;if(s.dir===1&&s.p>=1)s.p=0;if(s.dir===-1&&s.p<=0)s.p=1}draw()});
+document.querySelector('#allPlay').onclick=()=>{for(let s of state.values()){s.playing=true;s.dir=1}document.querySelector('#allPlay').classList.add('active')};
+document.querySelector('#allRobot').onclick=()=>{for(let s of state.values()){s.playing=false;s.p=0}draw();document.querySelector('#allPlay').classList.remove('active')};
+document.querySelector('#allVehicle').onclick=()=>{for(let s of state.values()){s.playing=false;s.p=1}draw();document.querySelector('#allPlay').classList.remove('active')};
+document.querySelector('#scrub').oninput=e=>{for(let s of state.values()){s.playing=false;s.p=+e.target.value/100}draw();document.querySelector('#allPlay').classList.remove('active')};
+document.querySelector('#speed').oninput=e=>speed=+e.target.value/100;
+if(new URLSearchParams(location.search).has('vehicle')){for(let item of state.values()){item.playing=false;item.p=1}draw()}
+if(matchMedia('(prefers-reduced-motion:reduce)').matches){for(let s of state.values())s.playing=false;draw()}
+</script>
+</body>
+</html>

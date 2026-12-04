@@ -8,6 +8,7 @@ import { createTerminalColorizer, type TerminalColorizer } from "./terminal-deco
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
+import { installTerminalSelectionHighlight } from "./terminalSelectionHighlight.js";
 import "@xterm/xterm/css/xterm.css";
 
 const MIN_TERMINAL_FIT_WIDTH = 180;
@@ -87,77 +88,15 @@ function buildTerminalTheme(schemeId: TerminalColorSchemeId | undefined, shellBg
     foreground: follow ? (shellInk || t.foreground) : t.foreground,
     cursor: follow ? (shellInk || t.cursor) : t.cursor,
     cursorAccent: shellBg || t.background,
-    /* 选区色：xterm 6 的 DOM 渲染器会把该值预混合成不透明色再画
-       （selectionBackgroundOpaque = blend(背景, 选区)，blend 丢弃 alpha），
-       单改这里的 rgba 并不能真的透出底图 —— 真正的透明化靠 theme-modern-v2.css §37 收编节
-       里对 .xterm-selection div 与选中 span 的 !important 覆盖。
-       这里保留半透明值作为语义声明（方案色相：中性偏亮的蓝白，深色终端上清晰，
-       不与红/绿/黄日志语义色混淆；若 xterm 未来尊重 alpha 则自动生效）。 */
-    selectionBackground: "rgba(120, 170, 235, 0.30)",
-    /* 选中文字保持原色不变，避免「选中后字也变色」导致阅读断裂 */
-    selectionForeground: undefined,
+    selectionBackground: t.selectionBackground,
+    /* 与浅色选区底形成稳定对比；ANSI 彩色文字选中后也能看清。 */
+    selectionForeground: follow ? shellBg : t.background,
     black: t.black, red: t.red, green: t.green, yellow: t.yellow,
     blue: t.blue, magenta: t.magenta, cyan: t.cyan, white: t.white,
     brightBlack: t.brightBlack, brightRed: t.brightRed, brightGreen: t.brightGreen,
     brightYellow: t.brightYellow, brightBlue: t.brightBlue, brightMagenta: t.brightMagenta,
     brightCyan: t.brightCyan, brightWhite: t.brightWhite,
   };
-}
-
-function rebuildSelectionFromBuffer(terminal: Terminal): string {
-  const selection = terminal.getSelectionPosition();
-  if (!selection) {
-    return "";
-  }
-
-  /* ⚠️ 坐标基准（2026-12-02 修复复制内容错位）：
-     xterm 6.0.0 的 `getSelectionPosition()` 返回的是 **0 基**坐标
-     （`typings/xterm.d.ts` 里「1-based」的注释已过时）：
-       - x = 0 基列号（start 含、end 不含）
-       - y = 0 基的 buffer 绝对行号（源码 `_getMouseBufferCoords` 已 `t[1] += buffer.ydisp`）
-     此前按 1-based 注释对 x/y 都做了 `-1`，导致复制总是读到「上一行、左一列」的内容 ——
-     线上现象即：选中 `ps -ef|grep yyzc`，粘贴出来却是上一行里的 `19:12:16 2026 fr`。 */
-  const buffer = terminal.buffer.active;
-  const isForward =
-    selection.start.y < selection.end.y ||
-    (selection.start.y === selection.end.y && selection.start.x <= selection.end.x);
-  const rawStart = isForward ? selection.start : selection.end;
-  const rawEnd = isForward ? selection.end : selection.start;
-
-  const startY = Math.max(0, Math.min(buffer.length - 1, rawStart.y));
-  const endY = Math.max(0, Math.min(buffer.length - 1, rawEnd.y));
-  if (endY < startY) {
-    return "";
-  }
-
-  const startX = Math.max(0, rawStart.x);
-  const endX = Math.max(0, rawEnd.x);
-  const selectedLines: string[] = [];
-
-  for (let row = startY; row <= endY; row += 1) {
-    const line = buffer.getLine(row);
-    if (!line) {
-      continue;
-    }
-    const from = row === startY ? startX : 0;
-    const to = row === endY ? Math.min(endX, line.length) : line.length;
-    selectedLines.push(line.translateToString(false, from, to));
-  }
-
-  return selectedLines
-    .map((line, index) => {
-      const absoluteRow = startY + index;
-      const bufferLine = buffer.getLine(absoluteRow);
-      return bufferLine?.isWrapped && index > 0 ? line : line.replace(/\s+$/u, "");
-    })
-    .reduce((text, line, index) => {
-      if (index === 0) {
-        return line;
-      }
-      const absoluteRow = startY + index;
-      const bufferLine = buffer.getLine(absoluteRow);
-      return bufferLine?.isWrapped ? text + line : `${text}\n${line}`;
-    }, "");
 }
 
 /* 终端「自动应答」序列（本次修复配套）：
@@ -376,11 +315,15 @@ export function useTerminalSession(options: UseTerminalSessionOptions) {
          完全盖住 .xterm-container 上的背景层 —— 表现为「选了背景图但看不到任何变化」。
          开启后画布透明，背景由 CSS 层（--terminal-background + --terminal-texture-image）承担。 */
       allowTransparency: true,
-      /* 原型 .term（prototype.html 190 行）原为 11px，用户确认过小 → 默认 14
-         （= useUiTheme DEFAULT_TERMINAL_FONT_SIZE，设置中心可调）；字体兜底栈 = --mono token。 */
+      /* 右键菜单由工作台负责；右键点在其他文字上不能偷偷改掉当前选区。 */
+      rightClickSelectsWord: false,
+      /* 与设置中心的默认值一致；字体兜底栈使用等宽字体。 */
       fontSize: options.terminalFontSize || 14,
-      /* 行高改为可配置（默认 1.2，与 useUiTheme DEFAULT_TERMINAL_LINE_HEIGHT 一致） */
-      lineHeight: options.terminalLineHeight || 1.2,
+      /* Use the regular face for plain output and keep emphasis distinct. */
+      fontWeight: 400,
+      fontWeightBold: 600,
+      /* 行高可配置；默认与 useUiTheme 一致。 */
+      lineHeight: options.terminalLineHeight || 1.3,
       fontFamily: options.terminalFontFamily || "'Geist Mono', 'SFMono-Regular', 'Menlo', 'Consolas', monospace",
       theme: buildTerminalTheme(options.terminalScheme, shellBg, ""),
       scrollback: 20000,
@@ -393,6 +336,8 @@ export function useTerminalSession(options: UseTerminalSessionOptions) {
 
     fitAddonRef.current = fitAddon;
     terminalRef.current = terminal;
+    const scheme = TERMINAL_SCHEMES.find((item) => item.id === (options.terminalScheme === "follow" ? "console" : options.terminalScheme)) ?? TERMINAL_SCHEMES[0];
+    containerRef.current?.style.setProperty("--terminal-selection-color", scheme.theme.selectionBackground);
     /* 终端客户端着色器（默认开启）：纯 buffer 读取 + registerDecoration 渲染层上色，
        不向 PTY 写入字节（JumpServer 安全）；API 缺失/异常时模块内部静默降级。 */
     colorizerRef.current = options.enableClientColoring !== false ? createTerminalColorizer(terminal) : null;
@@ -415,6 +360,10 @@ export function useTerminalSession(options: UseTerminalSessionOptions) {
     }
     /* 终端配色：整套 ITheme 替换（ANSI 16 色随方案切换） */
     terminal.options.theme = buildTerminalTheme(options.terminalScheme, shellBg, shellInk);
+    if (containerRef.current) {
+      const scheme = TERMINAL_SCHEMES.find((item) => item.id === (options.terminalScheme === "follow" ? "console" : options.terminalScheme)) ?? TERMINAL_SCHEMES[0];
+      containerRef.current.style.setProperty("--terminal-selection-color", scheme.theme.selectionBackground);
+    }
     /* 🔍 临时诊断（2026-10-28）：定位「终端配色不生效」。
        输出 4 个关键值，用于判断断在哪一环：
          scheme      —— 组件收到的方案 id（aurora = 极光青）
@@ -461,6 +410,15 @@ export function useTerminalSession(options: UseTerminalSessionOptions) {
       scheduleFit();
     }
 
+    /* Geist Mono is loaded with font-display: swap. The first fit can measure a
+       fallback face; remeasure once the actual face is ready to keep columns and
+       glyph spacing in agreement. No PTY reconnect is needed. */
+    let cancelled = false;
+    const fontFamily = options.terminalFontFamily || '"Geist Mono", monospace';
+    void document.fonts.load(`${options.terminalFontSize || 14}px ${fontFamily}`).then(() => {
+      if (!cancelled) scheduleFit([0, 32]);
+    }).catch(() => {});
+
     /* 选中操作浮层已移除（用户要求：选中不再弹层，只保留右键菜单触发）。
        这里只保留滚动跟随状态刷新 + 选区文本上报（AI 面板消费）。 */
     const onViewportScroll = () => {
@@ -473,13 +431,16 @@ export function useTerminalSession(options: UseTerminalSessionOptions) {
 
     container.addEventListener("scroll", onViewportScroll, true);
     const selectionDisposable = terminal.onSelectionChange(onSelectionChange);
+    const disposeHighlight = installTerminalSelectionHighlight(terminal, container);
     updateFollowOutputState();
 
     return () => {
+      cancelled = true;
       container.removeEventListener("scroll", onViewportScroll, true);
       selectionDisposable.dispose();
+      disposeHighlight();
     };
-  }, [ensureTerminal, options.active, options.onSelectionTextChange, scheduleFit, updateFollowOutputState]);
+  }, [ensureTerminal, options.active, options.onSelectionTextChange, options.terminalFontFamily, options.terminalFontSize, scheduleFit, updateFollowOutputState]);
 
   useEffect(() => {
     if (!options.active) {
@@ -898,19 +859,7 @@ export function useTerminalSession(options: UseTerminalSessionOptions) {
   }
 
   function getSelection(): string {
-    const terminal = terminalRef.current;
-    if (!terminal) {
-      return "";
-    }
-    /* 以 xterm 原生 `getSelection()` 为准（它就是选区权威文本，按行 trimRight、换行规则与终端一致）。
-       仅当原生返回空（极少数渲染器状态未刷新）时，才回退用 buffer 重建兜底 ——
-       此前是「谁长用谁」，一旦重建坐标错位（见 rebuildSelectionFromBuffer 注释）反而会
-       用错位的长串盖掉正确文本，是本次复制内容错乱的直接放大器。 */
-    const selectedText = terminal.getSelection();
-    if (selectedText) {
-      return selectedText;
-    }
-    return rebuildSelectionFromBuffer(terminal);
+    return terminalRef.current?.getSelection() ?? "";
   }
 
   function clearSelection() {

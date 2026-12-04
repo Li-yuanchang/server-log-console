@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang='zh-CN'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>监控 · Server Log Console</title>
+<link rel='stylesheet' href='tokens.css'>
+<link rel='stylesheet' href='base.css'>
+<style>
+@layer features {
+  .mon-bar { gap: var(--sp-2); overflow-x: auto; scrollbar-width: none; }
+  .mon-bar .lbl { font-size: var(--fs-s); color: var(--ink-2); white-space: nowrap; }
+  .mon-bar .select { width: 84px; height: var(--h-ctl-s); font-size: var(--fs-s); flex: none; }
+  .mon-bar .select:disabled { opacity: .45; cursor: not-allowed; }
+  .mon-updated { font-size: var(--fs-xs); white-space: nowrap; }
+  .mon-scroll { flex: 1; min-height: 0; overflow: auto; }
+  .mon-body { width: 100%; max-width: 1480px; margin: 0 auto; padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); }
+  .metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-3); }
+  .metric { padding: var(--sp-3) var(--sp-4) var(--sp-2); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .metric[data-tone='warn'] { border-color: var(--warn-line); }
+  .metric[data-tone='err'] { border-color: var(--err-line); }
+  .m-top { display: flex; align-items: center; gap: var(--sp-2); color: var(--ink-3); font-size: var(--fs-s); min-height: 22px; }
+  .m-val { font-size: var(--fs-2xl); font-weight: var(--fw-s); font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .m-val small { margin-left: 2px; font-size: var(--fs-s); font-weight: var(--fw-r); color: var(--ink-3); }
+  .m-sub { font-size: var(--fs-xs); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .spark { width: 100%; height: 40px; margin-top: var(--sp-2); overflow: visible; }
+  .spark polyline { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+  .spark .th { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+  .stroke-ok { stroke: var(--ok); } .stroke-warn { stroke: var(--warn); } .stroke-err { stroke: var(--err); } .stroke-info { stroke: var(--info); }
+  .fill-ok { fill: var(--ok-soft); } .fill-warn { fill: var(--warn-soft); } .fill-err { fill: var(--err-soft); } .fill-info { fill: var(--info-soft); }
+  .mon-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: var(--sp-4); align-items: start; }
+  .mon-col { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+  .card-head .sub { font-weight: var(--fw-r); font-size: var(--fs-s); color: var(--ink-3); margin-left: var(--sp-1); }
+  .tbl-wrap { overflow-x: auto; }
+  .table td.cmdcol { max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+  .table th.sortable { cursor: pointer; user-select: none; }
+  .table th.sortable:hover, .table th[aria-sort] { color: var(--ink); }
+  .usage { display: flex; align-items: center; gap: var(--sp-2); min-width: 150px; }
+  .usage .progress { flex: 1; }
+  .usage .num { width: 36px; text-align: right; }
+  .check-intro { padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); color: var(--ink-2); }
+  .check-intro ol { display: grid; gap: 4px; padding-left: var(--sp-5); list-style: decimal; color: var(--ink-3); font-size: var(--fs-s); }
+  .check-prog { padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--ink-3); border-bottom: 1px solid var(--line); }
+  .ci { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); }
+  .ci:first-child { border-top: 0; }
+  .ci[data-state='pending'] { color: var(--ink-4); }
+  .ci .ci-title { font-weight: var(--fw-m); }
+  .ci .ci-desc { grid-column: 2 / 4; font-size: var(--fs-s); color: var(--ink-2); }
+  .ci .cmd { grid-column: 2 / 4; display: flex; align-items: center; gap: var(--sp-1); padding: 2px 2px 2px var(--sp-3); border-radius: var(--r-m); background: var(--surface-2); border: 1px solid var(--line); min-width: 0; }
+  .ci .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-s); color: var(--ink); scrollbar-width: none; }
+  .check-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); margin: 0; font-size: var(--fs-s); }
+  .kv dt { color: var(--ink-3); }
+  .kv dd { margin: 0; font-family: var(--font-mono); overflow-wrap: anywhere; color: var(--ink); }
+  .err-card { width: min(580px, 100%); margin: 8vh auto 0; }
+  .err-card .notice { flex-direction: column; gap: var(--sp-3); padding: var(--sp-5); }
+  .fail { align-items: center; }
+  .skel-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-3); }
+  .skel-grid .skeleton { height: 112px; border-radius: var(--r-l); }
+  .skel-wide { height: 260px; border-radius: var(--r-l); }
+  /* 5 张指标卡：中宽按 3+2 排，第二行两张各占一半，不留空格 */
+  @container app (max-width: 1180px) {
+    .metrics, .skel-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .metrics > *, .skel-grid > * { grid-column: span 2; }
+    .metrics > :nth-child(n+4), .skel-grid > :nth-child(n+4) { grid-column: span 3; }
+    .mon-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  /* 窄屏：2 列，落单的最后一张占满整行；工具栏换行而不是隐藏横向滚动，主操作始终可见 */
+  @container app (max-width: 720px) {
+    .metrics, .skel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metrics > *, .skel-grid > *, .metrics > :nth-child(n+4), .skel-grid > :nth-child(n+4) { grid-column: auto; }
+    .metrics > :last-child:nth-child(odd), .skel-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .mon-bar { flex-wrap: wrap; height: auto; padding-top: var(--sp-2); padding-bottom: var(--sp-2); row-gap: var(--sp-2); overflow-x: visible; }
+    .mon-body { padding: var(--sp-3); gap: var(--sp-3); }
+    .hide-narrow, .mon-updated { display: none; }
+  }
+}
+</style>
+</head>
+<body>
+<script src='shell.js'></script>
+<script>
+const { $, $$, esc, icon, toast } = SLC;
+const NL = String.fromCharCode(10);
+const RANGES = { live: { n: 60, label: '实时' }, '15m': { n: 90, label: '最近 15 分钟', step: 10 }, '1h': { n: 120, label: '最近 1 小时', step: 30 }, '24h': { n: 144, label: '最近 24 小时', step: 600 } };
+const MON = { range: 'live', auto: true, interval: 10, elapsed: 0, data: {}, sig: '' };
+const AMP = { cpu: 12, mem: 3, swap: 1.2, load: 0.8, net: 6 };
+const MAX = { cpu: 100, mem: 100, swap: 100, load: 99, net: 999 };
+
+const CHECKS = [
+  { k: 'disk', title: '磁盘空间与 inode', cmd: `df -hP -x tmpfs -x devtmpfs | sort -k5 -rn | head -n 8; df -iP | sort -k5 -rn | head -n 5` },
+  { k: 'mem', title: '内存与 OOM', cmd: `free -m; dmesg -T | grep -iE 'out of memory|killed process' | tail -n 5` },
+  { k: 'load', title: '负载与僵尸进程', cmd: `uptime; ps -eo stat,pid,ppid,cmd | awk '$1 ~ /^Z/'` },
+  { k: 'kern', title: '内核与系统日志错误', cmd: `dmesg -T --level=err,crit | tail -n 20; journalctl -p err -S -1h --no-pager | tail -n 20` },
+  { k: 'fd', title: '文件句柄与时间同步', cmd: `cat /proc/sys/fs/file-nr; chronyc tracking 2>/dev/null || ntpstat` },
+];
+const OK_CHECKS = { disk: ['ok', '全部挂载使用率低于 80%，inode 充足'], mem: ['ok', '可用内存充足，近 24 小时无 OOM 记录'], load: ['ok', '负载低于核数的 70%，无僵尸进程'], kern: ['ok', '近 1 小时无 err / crit 级别日志'], fd: ['ok', '句柄使用 3.1%（10,240 / 327,680），时间同步偏差 0.4 ms'] };
+
+const PROFILES = {
+  s1: {
+    seed: 11, cores: 8, memGb: 16, swapGb: 4,
+    base: { cpu: 38, mem: 66, swap: 3, load: 2.2, net: 12 },
+    sys: [['主机名', 'prod-api-01'], ['操作系统', 'CentOS Linux 7.9.2009 (Core)'], ['内核', '3.10.0-1160.el7.x86_64'], ['CPU', 'Intel Xeon Gold 6248R @ 3.00GHz × 8'], ['内存', '16 GB · Swap 4 GB'], ['运行时长', '128 天 4 小时'], ['时区', 'Asia/Shanghai (CST +0800)'], ['运行时', 'OpenJDK 1.8.0_382 · nginx 1.20.1'], ['采集通道', 'SSH · via 堡垒机 jms-prod']],
+    disks: [
+      { mnt: '/', fs: '/dev/vda1', type: 'ext4', size: '100G', used: '61G', pct: 61, inode: 23 },
+      { mnt: '/data', fs: '/dev/vdb1', type: 'xfs', size: '500G', used: '402G', pct: 80, inode: 41 },
+      { mnt: '/boot', fs: '/dev/vda2', type: 'xfs', size: '1014M', used: '186M', pct: 19, inode: 1 },
+      { mnt: '/mnt/nfs-backup', fs: '10.0.9.2:/backup', type: 'nfs4', dead: true },
+    ],
+    procs: [
+      { pid: 2381, user: 'app', cpu: 31.2, mem: 24.6, rss: '3.9G', cmd: 'java -Xmx4g -jar /app/api-server.jar --spring.profiles.active=prod' },
+      { pid: 3302, user: 'app', cpu: 3.8, mem: 9.7, rss: '1.5G', cmd: 'java -Xmx2g -jar /app/gateway.jar' },
+      { pid: 1187, user: 'nginx', cpu: 6.4, mem: 2.1, rss: '340M', cmd: 'nginx: worker process' },
+      { pid: 5120, user: 'app', cpu: 0.4, mem: 4.2, rss: '680M', cmd: 'node /app/admin/server.js' },
+      { pid: 842, user: 'root', cpu: 1.2, mem: 0.6, rss: '98M', cmd: '/usr/bin/dockerd -H fd://' },
+      { pid: 611, user: 'root', cpu: 0.7, mem: 0.3, rss: '44M', cmd: '/usr/sbin/rsyslogd -n' },
+      { pid: 1024, user: 'root', cpu: 0.1, mem: 0.1, rss: '8M', cmd: '/usr/sbin/sshd -D' },
+    ],
+    ports: [
+      { proto: 'tcp', addr: '0.0.0.0:22', proc: 'sshd', pid: 1024, conn: 3 },
+      { proto: 'tcp', addr: '0.0.0.0:80', proc: 'nginx', pid: 1187, conn: 142 },
+      { proto: 'tcp', addr: '0.0.0.0:443', proc: 'nginx', pid: 1187, conn: 388 },
+      { proto: 'tcp6', addr: ':::8080', proc: 'java', pid: 2381, conn: 96 },
+      { proto: 'tcp6', addr: ':::8081', proc: 'java', pid: 3302, conn: 12 },
+      { proto: 'tcp', addr: '127.0.0.1:9100', proc: 'node_exporter', pid: 733, conn: 1 },
+    ],
+    checks: Object.assign({}, OK_CHECKS, { disk: ['warn', '/data 使用率 80%，接近 85% 告警线；/mnt/nfs-backup 采集超时，已跳过'], load: ['ok', '1 分钟负载 2.20（8 核），无僵尸进程'] }),
+  },
+  s2: {
+    seed: 22, cores: 4, memGb: 8, swapGb: 4,
+    base: { cpu: 82, mem: 91, swap: 41, load: 3.4, net: 4 },
+    sys: [['主机名', 'test-127-122'], ['操作系统', 'Ubuntu 20.04.6 LTS'], ['内核', '5.4.0-169-generic'], ['CPU', 'Intel Xeon E5-2680 v4 @ 2.40GHz × 4'], ['内存', '8 GB · Swap 4 GB'], ['运行时长', '12 天 7 小时'], ['时区', 'Asia/Shanghai (CST +0800)'], ['运行时', 'OpenJDK 11.0.21 · Redis 6.0.16'], ['采集通道', 'SSH · 直连（延迟 412ms）']],
+    disks: [
+      { mnt: '/', fs: '/dev/sda1', type: 'ext4', size: '50G', used: '45G', pct: 91, inode: 54 },
+      { mnt: '/data', fs: '/dev/sdb1', type: 'ext4', size: '200G', used: '192G', pct: 96, inode: 88 },
+      { mnt: '/boot', fs: '/dev/sda2', type: 'ext4', size: '976M', used: '178M', pct: 18, inode: 1 },
+      { mnt: '/mnt/share', fs: '//10.1.2.3/share', type: 'cifs', dead: true },
+    ],
+    procs: [
+      { pid: 4410, user: 'app', cpu: 71.5, mem: 58.2, rss: '4.6G', cmd: 'java -Xmx6g -jar /opt/app/order-service.jar' },
+      { pid: 2210, user: 'redis', cpu: 4.1, mem: 12.4, rss: '990M', cmd: '/usr/bin/redis-server 127.0.0.1:6379' },
+      { pid: 3190, user: 'app', cpu: 9.6, mem: 6.0, rss: '480M', cmd: 'python3 /opt/jobs/sync_worker.py --loop' },
+      { pid: 901, user: 'root', cpu: 2.2, mem: 0.9, rss: '72M', cmd: '/usr/bin/containerd' },
+      { pid: 1011, user: 'root', cpu: 0.1, mem: 0.1, rss: '7M', cmd: 'sshd: /usr/sbin/sshd -D' },
+    ],
+    ports: [
+      { proto: 'tcp', addr: '0.0.0.0:22', proc: 'sshd', pid: 1011, conn: 2 },
+      { proto: 'tcp6', addr: ':::8090', proc: 'java', pid: 4410, conn: 54 },
+      { proto: 'tcp', addr: '127.0.0.1:6379', proc: 'redis-server', pid: 2210, conn: 31 },
+    ],
+    checks: Object.assign({}, OK_CHECKS, { disk: ['err', '/data 使用率 96%、inode 88%；/ 使用率 91%，日志写满风险高'], mem: ['warn', '近 24 小时 OOM Killer 终止 java（pid 4410）2 次，Swap 使用 41%'], load: ['ok', '1 分钟负载 3.40（4 核），无僵尸进程'] }),
+    prefill: 19.1,
+  },
+};
+PROFILES.s3 = Object.assign({}, PROFILES.s1, {
+  seed: 33, base: { cpu: 22, mem: 74, swap: 1, load: 1.1, net: 6 },
+  sys: [['主机名', 'db-inner-03'], ['操作系统', 'Rocky Linux 8.8 (Green Obsidian)'], ['内核', '4.18.0-477.10.1.el8_8.x86_64'], ['CPU', 'AMD EPYC 7K62 × 8'], ['内存', '16 GB · Swap 4 GB'], ['运行时长', '46 天 11 小时'], ['时区', 'Asia/Shanghai (CST +0800)'], ['运行时', 'MySQL 8.0.34'], ['采集通道', 'SSH · via 堡垒机 jms-prod']],
+  disks: [
+    { mnt: '/', fs: '/dev/vda1', type: 'xfs', size: '80G', used: '22G', pct: 28, inode: 9 },
+    { mnt: '/var/lib/mysql', fs: '/dev/vdb1', type: 'xfs', size: '1.0T', used: '736G', pct: 72, inode: 3 },
+  ],
+  procs: [
+    { pid: 1302, user: 'mysql', cpu: 18.4, mem: 62.1, rss: '9.8G', cmd: '/usr/sbin/mysqld --defaults-file=/etc/my.cnf' },
+    { pid: 2011, user: 'root', cpu: 1.1, mem: 0.4, rss: '60M', cmd: '/usr/bin/mysqld_exporter' },
+    { pid: 988, user: 'root', cpu: 0.1, mem: 0.1, rss: '8M', cmd: '/usr/sbin/sshd -D' },
+  ],
+  ports: [
+    { proto: 'tcp', addr: '0.0.0.0:22', proc: 'sshd', pid: 988, conn: 1 },
+    { proto: 'tcp6', addr: ':::3306', proc: 'mysqld', pid: 1302, conn: 64 },
+    { proto: 'tcp6', addr: ':::33060', proc: 'mysqld', pid: 1302, conn: 0 },
+  ],
+  checks: Object.assign({}, OK_CHECKS),
+});
+
+/* ── 工具 ── */
+function rng(seed) { return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+const hms = (t) => new Date(t).toLocaleTimeString('zh-CN', { hour12: false });
+const ago = (t) => { const sec = Math.max(0, Math.round((Date.now() - t) / 1000)); return sec < 60 ? sec + ' 秒前' : Math.round(sec / 60) + ' 分钟前'; };
+const tone = (v, w, e) => (v >= e ? 'err' : v >= w ? 'warn' : 'ok');
+const connected = (s) => s.state === 'ok' || s.state === 'warn';
+function setDis(el, dis, reason) { if (!el) return; if (dis) { el.setAttribute('aria-disabled', 'true'); el.dataset.reason = reason; } else { el.removeAttribute('aria-disabled'); delete el.dataset.reason; } }
+
+/* ── 数据（每个会话独立） ── */
+function step(r, v, base, k) { v += (r() - 0.5) * AMP[k]; v += (base - v) * 0.15; return Math.max(0, Math.min(MAX[k], v)); }
+function genSeries(st) { const n = RANGES[MON.range].n; st.series = {}; Object.keys(AMP).forEach((k) => { const b = st.p.base[k]; const out = []; let v = b; for (let i = 0; i < n; i += 1) { v = step(st.r, v, b, k); out.push(v); } st.series[k] = out; }); }
+function pushPoint(st) {
+  Object.keys(AMP).forEach((k) => { const s = st.series[k]; s.push(step(st.r, s[s.length - 1], st.p.base[k], k)); s.shift(); });
+  st.procs.forEach((x) => { x.cpu = Math.max(0, x.cpu + (st.r() - 0.5) * Math.max(1, x.cpu * 0.2)); });
+}
+function data() {
+  const s = SLC.active();
+  let st = MON.data[s.id];
+  if (!st) {
+    const p = PROFILES[s.id] || PROFILES.s1;
+    st = { p, r: rng(p.seed), sort: 'cpu', lastOk: Date.now(), error: '', ticks: 2, procs: p.procs.map((x) => Object.assign({}, x)), check: { status: 'idle', results: [], step: 0 } };
+    if (p.prefill) st.check = { status: 'done', results: CHECKS.map((c) => p.checks[c.k]), step: CHECKS.length, elapsed: p.prefill, at: Date.now() - 6 * 60000 };
+    genSeries(st);
+    MON.data[s.id] = st;
+  }
+  return st;
+}
+function metricDefs(p) {
+  return [
+    { k: 'cpu', label: 'CPU', icon: 'cpu', unit: '%', max: 100, warn: 70, err: 90, sub: (v) => `${p.cores} 核 · user ${(v * 0.78).toFixed(0)}% · sys ${(v * 0.18).toFixed(0)}% · iowait ${(v * 0.04).toFixed(1)}%` },
+    { k: 'mem', label: '内存', icon: 'layers', unit: '%', max: 100, warn: 80, err: 92, sub: (v) => `${(p.memGb * v / 100).toFixed(1)} / ${p.memGb} GB · 可用 ${(p.memGb * (1 - v / 100)).toFixed(1)} GB` },
+    { k: 'swap', label: 'Swap', icon: 'hardDrive', unit: '%', max: 100, warn: 30, err: 60, sub: (v) => `${(p.swapGb * v / 100).toFixed(2)} / ${p.swapGb} GB` },
+    { k: 'load', label: '负载 1m', icon: 'activity', unit: '', max: p.cores * 1.5, warn: p.cores * 0.7, err: p.cores, fmt: (v) => v.toFixed(2), sub: (v, s) => `5m ${avg(s.slice(-30)).toFixed(2)} · 15m ${avg(s).toFixed(2)} · ${p.cores} 核` },
+    { k: 'net', label: '网络 eth0', icon: 'radio', unit: 'MB/s', info: true, fmt: (v) => v.toFixed(1), sub: (v) => `↓ ${v.toFixed(1)} · ↑ ${(v * 0.27).toFixed(1)} MB/s` },
+  ];
+}
+
+/* ── 渲染 ── */
+function spark(s, max, t, th) {
+  const n = s.length;
+  const pts = s.map((v, i) => `${(i / (n - 1) * 100).toFixed(2)},${(40 - Math.min(v, max) / max * 38).toFixed(2)}`).join(' ');
+  const thY = th != null && th < max ? (40 - th / max * 38).toFixed(2) : null;
+  return `<svg class='spark' viewBox='0 0 100 40' preserveAspectRatio='none' aria-hidden='true'>${thY ? `<line class='th' x1='0' x2='100' y1='${thY}' y2='${thY}'></line>` : ''}<polygon class='fill-${t}' points='0,40 ${pts} 100,40'></polygon><polyline class='stroke-${t}' points='${pts}'></polyline></svg>`;
+}
+function metricCard(m, series) {
+  const v = series[series.length - 1];
+  const t = m.info ? 'info' : tone(v, m.warn, m.err);
+  const max = m.max || Math.max(...series) * 1.25 || 1;
+  const fmt = m.fmt || ((x) => Math.round(x));
+  const label = { ok: '正常', warn: '注意', err: '危险' }[t];
+  return `<div class='card metric' data-tone='${t}' title='峰值 ${fmt(Math.max(...series))} · 均值 ${fmt(avg(series))}${m.info ? '' : ` · 注意线 ${fmt(m.warn)} · 危险线 ${fmt(m.err)}`}'>`
+    + `<div class='m-top'>${icon(m.icon, 's')}<span class='grow'>${m.label}</span>${label ? `<span class='chip ${t}'>${label}</span>` : ''}</div>`
+    + `<div class='m-val'>${fmt(v)}<small>${m.unit}</small></div><div class='m-sub num'>${m.sub(v, series)}</div>${spark(series, max, t, m.info ? null : m.warn)}</div>`;
+}
+function diskCard(st) {
+  const rows = st.p.disks.map((x) => {
+    const head = `<td class='mono'>${esc(x.mnt)}</td><td class='mono muted hide-narrow'>${esc(x.fs)}</td><td class='muted hide-narrow'>${x.type}</td>`;
+    if (x.dead) return `<tr>${head}<td colspan='3'><span class='chip warn' title='单挂载 2s 护栏：该挂载无响应，已跳过，不影响其他挂载的采集'>${icon('clock', 'xs')}采集超时，已跳过</span></td></tr>`;
+    const t = tone(x.pct, 80, 90);
+    const it = tone(x.inode, 80, 95);
+    return `<tr>${head}<td class='num'>${x.used} / ${x.size}</td><td><div class='usage'><div class='progress ${t}'><i style='width:${x.pct}%'></i></div><span class='num ${t === 'ok' ? '' : t}'>${x.pct}%</span></div></td><td class='num ${it === 'ok' ? 'muted' : it}'>${x.inode}%</td></tr>`;
+  }).join('');
+  const dead = st.p.disks.filter((x) => x.dead).length;
+  return `<section class='card'><div class='card-head'>${icon('hardDrive', 's')}<span class='grow'>磁盘挂载<span class='sub'>真实块设备与网络挂载</span></span>${dead ? `<span class='chip warn'>${dead} 个挂载超时</span>` : ''}</div>`
+    + `<div class='tbl-wrap'><table class='table'><thead><tr><th>挂载点</th><th class='hide-narrow'>设备</th><th class='hide-narrow'>类型</th><th>已用 / 容量</th><th>使用率</th><th>inode</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+function procCard(st) {
+  const list = st.procs.slice().sort((a, b) => b[st.sort] - a[st.sort]);
+  const th = (k, label) => `<th class='sortable' data-act='sort' data-k='${k}'${st.sort === k ? ` aria-sort='descending'` : ''}>${label}${st.sort === k ? ' ↓' : ''}</th>`;
+  const rows = list.map((x) => `<tr><td class='num mono'>${x.pid}</td><td class='hide-narrow'>${esc(x.user)}</td><td class='num ${x.cpu >= 70 ? 'err' : x.cpu >= 40 ? 'warn' : ''}'>${x.cpu.toFixed(1)}</td><td class='num ${x.mem >= 50 ? 'warn' : ''}'>${x.mem.toFixed(1)}</td><td class='num muted hide-narrow'>${x.rss}</td><td class='mono cmdcol' title='${esc(x.cmd)}'>${esc(x.cmd)}</td></tr>`).join('');
+  return `<section class='card'><div class='card-head'>${icon('cpu', 's')}<span class='grow'>TOP 进程</span><div class='seg' data-seg id='proc-sort' aria-label='排序'><button data-value='cpu' aria-pressed='${st.sort === 'cpu'}'>按 CPU</button><button data-value='mem' aria-pressed='${st.sort === 'mem'}'>按内存</button></div></div>`
+    + `<div class='tbl-wrap'><table class='table'><thead><tr><th>PID</th><th class='hide-narrow'>用户</th>${th('cpu', 'CPU %')}${th('mem', 'MEM %')}<th class='hide-narrow'>RSS</th><th>命令</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+function portCard(st) {
+  const rows = st.p.ports.map((x) => `<tr><td class='muted'>${x.proto}</td><td class='mono'>${esc(x.addr)}</td><td class='mono'>${esc(x.proc)} <span class='faint'>${x.pid}</span></td><td class='num'>${x.conn}</td></tr>`).join('');
+  return `<section class='card'><div class='card-head'>${icon('plug', 's')}<span class='grow'>监听端口<span class='sub'>${st.p.ports.length} 个</span></span><button class='btn ghost s' data-act='copy-ports'>${icon('copy', 'xs')}复制 ss 命令</button></div>`
+    + `<div class='tbl-wrap'><table class='table'><thead><tr><th>协议</th><th>监听地址</th><th>进程 / PID</th><th>连接数</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+function checkItem(def, res, state, status) {
+  const i = CHECKS.indexOf(def);
+  let glyph;
+  if (state === 'done') glyph = `<span class='${res[0]}'>${icon(res[0] === 'ok' ? 'check' : 'alert', 's')}</span>`;
+  else if (state === 'running') glyph = `<span class='info'>${icon('loader', 's spin')}</span>`;
+  else glyph = `<span class='faint'>${icon(status === 'stopped' ? 'minus' : 'clock', 's')}</span>`;
+  const label = state === 'done' ? `<span class='chip ${res[0]}'>${{ ok: '正常', warn: '注意', err: '危险' }[res[0]]}</span>`
+    : `<span class='faint' style='font-size:var(--fs-xs)'>${state === 'running' ? '检查中…' : status === 'stopped' ? '未执行' : '等待'}</span>`;
+  const desc = state === 'done' ? `<div class='ci-desc'>${esc(res[1])}</div>` : '';
+  const cmd = state === 'done' && res[0] !== 'ok' ? `<div class='cmd'><code title='复核命令'>${esc(def.cmd)}</code><button class='icon-btn s' data-act='copy-cmd' data-i='${i}' data-tip='复制' aria-label='复制命令'>${icon('copy', 'xs')}</button><button class='btn ghost s' data-act='run-cmd' data-i='${i}'>${icon('terminal', 'xs')}在终端执行</button></div>` : '';
+  return `<div class='ci' data-state='${state}'>${glyph}<span class='ci-title'>${def.title}</span>${label}${desc}${cmd}</div>`;
+}
+function checkCard(st) {
+  const c = st.check;
+  const issues = c.results.filter((r) => r[0] !== 'ok');
+  let body = '';
+  let foot = '';
+  if (c.status === 'idle') {
+    body = `<div class='check-intro'><p>依次检查 5 项常见故障点。发现问题时附带复核命令，可以复制，也可以直接在终端执行。</p><ol>${CHECKS.map((x) => `<li>${x.title}</li>`).join('')}</ol><div><button class='btn primary' data-act='check'>${icon('heart', 's')}开始体检</button></div></div>`;
+  } else {
+    const prog = c.status === 'running' ? `<div class='check-prog'><div class='row'><span class='grow'>正在检查 ${CHECKS[c.step].title}…</span><span class='num'>${c.step} / ${CHECKS.length}</span></div><div class='progress'><i style='width:${c.step / CHECKS.length * 100}%'></i></div></div>` : '';
+    body = prog + `<div>${CHECKS.map((def, i) => checkItem(def, c.results[i], c.results[i] ? 'done' : c.status === 'running' && i === c.step ? 'running' : 'pending', c.status)).join('')}</div>`;
+    if (c.status !== 'running') {
+      foot = `<div class='check-foot'><span class='hint grow'>${c.status === 'stopped' ? `已停止 · 完成 ${c.results.length} / ${CHECKS.length} 项，已得结果保留` : `完成于 ${hms(c.at)} · 耗时 ${c.elapsed}s`}</span>`
+        + (issues.length ? `<button class='btn s' data-act='copy-all'>${icon('copy', 's')}复制全部排查命令</button>` : '')
+        + `<button class='btn s' data-act='check'>${icon('refresh', 's')}重新体检</button></div>`;
+    }
+  }
+  const badge = c.status === 'running' ? `<span class='chip info'>${icon('loader', 'xs spin')}进行中</span><button class='btn ghost s' data-act='stop-check'>${icon('square', 'xs')}停止</button>`
+    : c.status === 'idle' ? `<span class='hint'>约 20 秒</span>`
+    : issues.length ? `<span class='chip ${issues.some((r) => r[0] === 'err') ? 'err' : 'warn'}'>${issues.length} 项问题</span>`
+    : c.status === 'done' ? `<span class='chip ok'>全部通过</span>` : `<span class='chip'>已停止</span>`;
+  return `<section class='card' id='check-card'><div class='card-head'>${icon('heart', 's')}<span class='grow'>一键体检</span>${badge}</div>${body}${foot}</section>`;
+}
+function profileCard(st) {
+  return `<section class='card'><div class='card-head'>${icon('server', 's')}<span class='grow'>系统画像</span><button class='icon-btn s' data-act='copy-profile' data-tip='复制' aria-label='复制系统画像'>${icon('copy', 's')}</button></div><div class='card-body'><dl class='kv'>${st.p.sys.map((kv) => `<dt>${kv[0]}</dt><dd>${esc(kv[1])}</dd>`).join('')}</dl></div></section>`;
+}
+function failNotice(st) {
+  return `<div class='notice warn fail' role='status'><span class='warn'>${icon('alert')}</span><div class='grow'><b>刷新失败：${esc(st.error)}</b><div class='hint'>上次成功 ${hms(st.lastOk)}（<span data-ago='${st.lastOk}'>${ago(st.lastOk)}</span>），下面是该时刻的数据。自动刷新会继续重试。</div></div><button class='btn s' data-act='retry-refresh'>${icon('refresh', 's')}立即重试</button></div>`;
+}
+function errorCard(s) {
+  const hold = s.state === 'hold';
+  return `<div class='err-card'><div class='notice err'>`
+    + `<div class='row'><span class='err'>${icon('alert')}</span><b class='grow' style='font-size:var(--fs-l)'>无法采集 ${esc(s.name)} 的监控数据</b><span class='chip ${hold ? 'warn' : 'err'}'>${hold ? `会话保留 <span class='num' data-hold>${s.hold}</span>s` : '已断开'}</span></div>`
+    + `<div class='target'>${esc(s.user)}@${esc(s.host)}:${s.port} · via ${esc(s.via)}</div>`
+    + `<p>${hold ? '与堡垒机的连接中断，会话仍在保留期内。监控采集已暂停，连接恢复后自动继续。' : '会话保留期已过，连接已断开。重新连接后才能采集监控数据。'}</p>`
+    + `<p class='hint'>为避免误判，断线期间不显示空图表或过期指标。</p>`
+    + `<div class='row wrap'><button class='btn primary' data-act='retry-conn'>${icon('refresh', 's')}重试连接</button><button class='btn' data-act='cred'>${icon('key', 's')}编辑凭证</button><button class='btn ghost' data-act='copy-ssh'>${icon('copy', 's')}复制 ssh 命令</button></div>`
+    + `</div></div>`;
+}
+function skeleton() {
+  return `<div class='row muted'>${icon('loader', 's spin')}正在连接，连接成功后开始采集…</div><div class='skel-grid'>${Array.from({ length: 5 }, () => `<div class='skeleton'></div>`).join('')}</div><div class='skeleton skel-wide'></div>`;
+}
+function syncBar(s) {
+  const bar = $('#mon-bar');
+  const ok = connected(s);
+  const live = MON.range === 'live';
+  setDis($(`[data-act='check']`, bar), !ok, `${s.name} 未连接，无法体检`);
+  setDis($(`[data-act='refresh']`, bar), !ok, `${s.name} 未连接，无法刷新`);
+  setDis($('#auto'), !live || !ok, !ok ? '会话未连接，自动刷新已暂停' : '历史范围是固定时间窗，不自动刷新');
+  $('#auto').setAttribute('aria-checked', String(MON.auto && live && ok));
+  $('#interval').disabled = !live || !ok || !MON.auto;
+  $$('#range > button').forEach((b) => setDis(b, !ok, '会话未连接，无法切换时间范围'));
+}
+function updateLabel() {
+  const s = SLC.active();
+  $$('[data-hold]').forEach((x) => { x.textContent = s.hold; });
+  const el = $('#updated');
+  if (!connected(s)) { el.textContent = ''; return; }
+  const st = data();
+  if (MON.range !== 'live') { const r = RANGES[MON.range]; el.textContent = `${r.label} · 每 ${r.step >= 60 ? r.step / 60 + ' 分钟' : r.step + ' 秒'}一个采样点`; }
+  else if (!MON.auto) el.textContent = `自动刷新已关闭 · 更新于 ${hms(st.lastOk)}`;
+  else el.textContent = st.error ? `刷新失败 · 上次成功 ${hms(st.lastOk)}` : `更新于 ${hms(st.lastOk)} · ${MON.interval - MON.elapsed}s 后刷新`;
+  $$('[data-ago]').forEach((x) => { x.textContent = ago(+x.dataset.ago); });
+}
+function render() {
+  const s = SLC.active();
+  MON.sig = s.id + s.state;
+  syncBar(s);
+  const body = $('#mon-body');
+  if (!connected(s)) { body.innerHTML = s.state === 'connecting' ? skeleton() : errorCard(s); updateLabel(); return; }
+  const st = data();
+  body.innerHTML = (st.error ? failNotice(st) : '')
+    + `<div class='metrics'>${metricDefs(st.p).map((m) => metricCard(m, st.series[m.k])).join('')}</div>`
+    + `<div class='mon-grid'><div class='mon-col'>${diskCard(st)}${procCard(st)}${portCard(st)}</div><div class='mon-col'>${checkCard(st)}${profileCard(st)}</div></div>`;
+  updateLabel();
+}
+
+/* ── 动作 ── */
+function refresh(manual) {
+  const s = SLC.active();
+  if (!connected(s)) return;
+  const st = data();
+  st.ticks += 1;
+  if (s.state === 'warn' && !manual && st.ticks % 4 === 0) { st.error = `采集超时（10s 内无响应，链路延迟 ${s.latency}ms）`; render(); return; }
+  const recovered = !!st.error;
+  st.error = '';
+  st.lastOk = Date.now();
+  if (MON.range === 'live') pushPoint(st);
+  render();
+  if (manual) toast(recovered ? '已恢复，数据已更新' : '已刷新', 'ok', { duration: 1400 });
+}
+function runCheck() {
+  const s = SLC.active();
+  if (!connected(s)) { toast(`${s.name} 未连接，无法体检`, 'warn'); return; }
+  const st = data();
+  if (st.check.status === 'running') { toast('体检正在进行中', 'info'); return; }
+  const c = { status: 'running', results: [], step: 0, start: Date.now() };
+  st.check = c;
+  const t = SLC.addTask({ kind: 'check', title: '一键体检', session: s.name, progress: 0, rate: 0.01, sub: `0 / ${CHECKS.length} 项`, running: true, href: 'monitor.html',
+    onStop: () => { if (c.status === 'running') { c.status = 'stopped'; clearTimeout(c.timer); render(); } } });
+  c.taskId = t.id;
+  const next = () => {
+    if (c.status !== 'running') return;
+    c.results.push(st.p.checks[CHECKS[c.step].k]);
+    c.step += 1;
+    const issues = c.results.filter((r) => r[0] !== 'ok').length;
+    if (c.step >= CHECKS.length) {
+      c.status = 'done';
+      c.at = Date.now();
+      c.elapsed = ((c.at - c.start) / 1000).toFixed(1);
+      SLC.updateTask(t.id, { running: false, ok: issues === 0, progress: 100, sub: issues ? `发现 ${issues} 项问题 · ${c.elapsed}s` : `全部通过 · ${c.elapsed}s` });
+      toast(issues ? `${s.name} 体检完成：发现 ${issues} 项问题` : `${s.name} 体检完成：全部通过`, issues ? 'warn' : 'ok');
+    } else {
+      SLC.updateTask(t.id, { progress: c.step / CHECKS.length * 100, sub: `${c.step} / ${CHECKS.length} 项 · 正在检查${CHECKS[c.step].title}` });
+      c.timer = setTimeout(next, 900 + Math.random() * 900);
+    }
+    if (SLC.active().id === s.id) render();
+  };
+  c.timer = setTimeout(next, 1100);
+  render();
+  const card = $('#check-card');
+  if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+function stopCheck() {
+  const c = data().check;
+  if (c.status !== 'running') return;
+  c.status = 'stopped';
+  clearTimeout(c.timer);
+  SLC.updateTask(c.taskId, { running: false, ok: false, sub: `已停止 · 完成 ${c.results.length} / ${CHECKS.length} 项` });
+  toast('体检已停止，已得结果保留', 'info');
+  render();
+}
+/* 带上命令与来源会话跳到终端：终端只放进该会话的输入行草稿，由用户核对后回车，不自动执行 */
+function runInTerminal(cmd) {
+  const s = SLC.active();
+  try { localStorage.setItem('slc2:term-run', JSON.stringify({ cmd, sid: s.id, from: '监控体检', at: Date.now() })); } catch (err) { /* 忽略 */ }
+  location.href = 'terminal.html?run=' + encodeURIComponent(cmd) + '&sid=' + encodeURIComponent(s.id) + '&from=' + encodeURIComponent('监控体检');
+}
+function copyAll() {
+  const st = data();
+  const lines = [];
+  CHECKS.forEach((c, i) => { const r = st.check.results[i]; if (r && r[0] !== 'ok') lines.push('# ' + c.title + '：' + r[1], c.cmd, ''); });
+  SLC.copy(lines.join(NL), `已复制 ${lines.length / 3} 项排查命令，粘贴到终端即可依次执行`);
+}
+
+/* ── 挂载 ── */
+const STAGE = `<div class='toolbar mon-bar' id='mon-bar'>`
+  + `<div class='seg' data-seg id='range' aria-label='时间范围'><button data-value='live' aria-pressed='true'>实时</button><button data-value='15m' aria-pressed='false'>15 分钟</button><button data-value='1h' aria-pressed='false'>1 小时</button><button data-value='24h' aria-pressed='false'>24 小时</button></div>`
+  + `<span class='vsep'></span><button class='switch' role='switch' id='auto' aria-checked='true' aria-label='自动刷新'></button><span class='lbl'>自动刷新</span>`
+  + `<select class='select' id='interval' aria-label='刷新间隔'><option value='5'>5 秒</option><option value='10' selected>10 秒</option><option value='30'>30 秒</option><option value='60'>60 秒</option></select>`
+  + `<button class='icon-btn s' data-act='refresh' data-tip='立即刷新' aria-label='立即刷新'>${icon('refresh', 's')}</button>`
+  + `<span class='muted num mon-updated' id='updated'></span><span class='grow'></span>`
+  + `<button class='btn primary s' data-act='check'>${icon('heart', 's')}一键体检</button></div>`
+  + `<div class='mon-scroll'><div class='mon-body' id='mon-body'></div></div>`;
+
+const { stage } = SLC.mount({
+  mode: 'monitor', title: '监控', ctx: false, inspector: false, stage: STAGE,
+  palette: [
+    { icon: 'heart', title: '一键体检', sub: '当前会话', run: () => runCheck() },
+    { icon: 'refresh', title: '立即刷新监控', run: () => refresh(true) },
+  ],
+});
+
+stage.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b || b.getAttribute('aria-disabled') === 'true') return;
+  const s = SLC.active();
+  const act = b.dataset.act;
+  if (act === 'refresh' || act === 'retry-refresh') { MON.elapsed = 0; refresh(true); }
+  else if (act === 'check') runCheck();
+  else if (act === 'stop-check') stopCheck();
+  else if (act === 'copy-cmd') SLC.copy(CHECKS[+b.dataset.i].cmd, '复核命令已复制');
+  else if (act === 'run-cmd') runInTerminal(CHECKS[+b.dataset.i].cmd);
+  else if (act === 'copy-all') copyAll();
+  else if (act === 'retry-conn') { if (s.state !== 'connecting') { SLC.reconnect(s); render(); } }
+  else if (act === 'cred') SLC.credDrawer(s);
+  else if (act === 'copy-ssh') SLC.copy(`ssh ${s.user}@${s.host} -p ${s.port}`);
+  else if (act === 'sort') { data().sort = b.dataset.k; render(); }
+  else if (act === 'copy-ports') SLC.copy('ss -lntp', '已复制 ss -lntp');
+  else if (act === 'copy-profile') SLC.copy(data().p.sys.map((kv) => kv[0] + ': ' + kv[1]).join(NL), '系统画像已复制');
+});
+stage.addEventListener('seg-change', (e) => {
+  if (e.target.id === 'range') { MON.range = e.detail.value; MON.elapsed = 0; Object.values(MON.data).forEach(genSeries); render(); }
+  if (e.target.id === 'proc-sort') { data().sort = e.detail.value; render(); }
+});
+stage.addEventListener('switch-change', (e) => {
+  if (e.target.id !== 'auto') return;
+  MON.auto = e.detail.on;
+  MON.elapsed = 0;
+  syncBar(SLC.active());
+  updateLabel();
+  toast(MON.auto ? `自动刷新已开启 · 每 ${MON.interval} 秒` : '自动刷新已关闭', 'info', { duration: 1600 });
+});
+$('#interval').addEventListener('change', (e) => { MON.interval = +e.target.value; MON.elapsed = 0; updateLabel(); });
+document.addEventListener('slc:session', render);
+document.addEventListener('slc:tick', () => {
+  const s = SLC.active();
+  if (s.id + s.state !== MON.sig) render();
+  if (connected(s) && MON.range === 'live' && MON.auto) {
+    MON.elapsed += 1;
+    if (MON.elapsed >= MON.interval) { MON.elapsed = 0; refresh(false); return; }
+  }
+  updateLabel();
+});
+render();
+</script>
+</body>
+</html>

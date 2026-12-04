@@ -1,0 +1,15 @@
+@import url("./styles-base.css");
+@import url("./styles-layout.css");
+@import url("./styles-sidebar-toolbar.css");
+@import url("./styles-viewer-search.css");
+@import url("./styles-terminal-workspace.css");
+@import url("./styles-dialogs-transfer.css");
+@import url("./styles-pip-toast.css");
+@import url("./styles-tsc.css");
+@import url("./styles-file-reader.css");
+@import url("./styles-responsive.css");
+@import url("./styles-import-preview.css");
+@import url("./styles-security-settings.css");
+@import url("./styles-terminal-history.css");
+@import url("./styles-upload-conflict.css");
+@import url("./styles-transfer-pip.css");

@@ -1,0 +1,133 @@
+.app-shell {
+  width: 100%;
+  height: 100vh;
+  padding: 4px;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.app-shell.pip-standalone {
+  padding: 0;
+}
+
+.app-shell.ui-density-comfortable {
+  padding: 6px;
+}
+
+.app-shell.pip-terminal-standalone {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* Make all interactive elements non-draggable inside the drag region */
+button, input, select, textarea, a,
+[role="button"], [contenteditable],
+.sidebar-panel, .main-panel {
+  -webkit-app-region: no-drag;
+}
+
+.shell-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 4px;
+  width: 100%;
+  height: calc(100vh - 8px);
+  min-height: 0;
+}
+
+.app-shell.ui-density-comfortable .shell-layout {
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 6px;
+  height: calc(100vh - 12px);
+}
+
+.sidebar-panel,
+.toolbar-panel,
+.workspace-panel,
+.advanced-panel {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-m);
+  background: var(--panel);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.sidebar-panel {
+  padding: 8px 6px 6px;
+  display: grid;
+  /* 6 行：head / 左栏 Tabs（方案 E 2026-11-08）/ 搜索或空 / 树或监控(1fr) / 底部状态 ×2。
+     Tabs 与内容区的行位由 styles-sidebar-toolbar.css 的 grid-row 显式指定，
+     两个 Tab 各自的子元素序列都能落进同一模板。 */
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+  gap: 2px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-shell.ui-density-comfortable .sidebar-panel,
+.app-shell.ui-density-comfortable .toolbar-panel,
+.app-shell.ui-density-comfortable .workspace-panel,
+.app-shell.ui-density-comfortable .advanced-panel {
+  border-radius: var(--r-l);
+}
+
+.app-shell.ui-density-comfortable .sidebar-panel {
+  padding: 10px 8px 8px;
+  gap: 5px;
+}
+
+.app-shell.ui-density-comfortable .toolbar-panel,
+.app-shell.ui-density-comfortable .workspace-panel,
+.app-shell.ui-density-comfortable .advanced-panel {
+  padding: 8px;
+  gap: 6px;
+}
+
+.app-shell.ui-motion-reduced *,
+.app-shell.ui-motion-reduced *::before,
+.app-shell.ui-motion-reduced *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 1ms !important;
+}
+
+.server-groups {
+  align-content: start;
+}
+
+.main-panel {
+  display: grid;
+  gap: 4px;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.main-panel-files {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
+.main-panel-with-terminal {
+  grid-template-rows: auto auto minmax(0, 1fr) minmax(120px, 280px);
+}
+
+.main-panel-with-terminal.main-panel-files {
+  grid-template-rows: auto auto minmax(0, 1fr) minmax(120px, 280px);
+}
+
+.toolbar-panel,
+.workspace-panel,
+.advanced-panel {
+  padding: 6px;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.advanced-panel {
+  min-height: 0;
+  overflow: auto;
+  align-content: start;
+}

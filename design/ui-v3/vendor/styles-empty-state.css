@@ -1,0 +1,451 @@
+/* ============================================================
+   styles-empty-state.css — 日志预览空态（A3 无卡光晕）+ 统一 logo 加载语言
+   定稿：docs/prototypes/log-preview-empty-v4-2026-11.html（v4.1）
+   · token 全 var(--*)（theme-modern.css 8 套主题自动跟随），组件内不写死主题色值
+   · lp3- / lg- 独立前缀，避开既有特异性对抗（布局梳理 P3 教训）
+   · loading 与空占位互斥；幽灵行仅「未选文件·未检索」；live 动效仅进行中语义
+   ============================================================ */
+
+/* ---------- 空态 · A3 无卡光晕 ---------- */
+.lp3{flex:1 1 0%;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--bg);overflow:hidden;position:relative}
+/* 启动页淡出期间抑制空态入场动画（2026-11-12 Boss：初始 loading 抖动）：
+   内容在 splash 底下静态呈现，splash 移除（html data-splash 摘除）后 softin 才播一次，
+   消除「splash 淡出 + 内容上浮」双重运动叠加 */
+html[data-splash] .lp3-inner,
+html[data-splash] .lg-unit{animation:none !important}
+/* 文件目录内容列：.file-table-body 是滚动容器（非 flex），.lp3 的 flex:1 在此失效，
+   必须显式撑满，否则空态舞台只裹住内容、下方露一截白（2026-11-12 实测） */
+.file-table-body > .lp3{min-height:100%}
+
+
+/* ============================================================
+   editorial 变体（2026-11-12 实装 docs/prototypes/empty-states-full-8-2026-11.html）
+   左对齐 editorial 内容列 + 功能区水印。
+   ⚠️ 彩色舞台（流动极光）已在真实应用退役（2026-11-12 Boss 两轮裁决：
+   色差严重 / UI 不成整体）—— 大面积舞台贴白色侧栏/顶栏，任何有色 wash
+   都是第三种白。舞台 = 与周围完全同底，设计感全部交给排版与水印。
+   极光仅存在于原型文件，作氛围选项备查。
+   ============================================================ */
+.lp3.ed{align-items:stretch;justify-content:flex-start;background:var(--bg)}
+
+/* ---------- 空态舞台氛围 opt-in（2026-11-12，外观可配） ----------
+   solid（默认）= 与界面同底零色差；aurora = 流动极光（实验）。
+   性能（2026-11-12 Boss：改极光很卡）：光斑**预烘焙进径向渐变**，
+   不用 filter:blur —— blur 的大面积元素每帧动画都重栅格化，是卡顿根源；
+   纯渐变 + transform 动画走合成器，近乎零成本。
+   布局（2026-11-12 Boss：空白边）：舞台提升到三个工作台根节点
+   （日志预览 / 文件目录「厂」字区 / 启动态主区），内衬面退底，
+   白边（工具行沟槽 / 表格 padding / 滚动条槽）在舞台下自然消失。 */
+.ui-empty-stage-aurora{
+  --lp3-aurora-img:
+    radial-gradient(42% 34% at 22% 20%, color-mix(in srgb,var(--accent) 13%,transparent), transparent 72%),
+    radial-gradient(30% 26% at 56% 36%, color-mix(in srgb,#7ea8c9 7%,transparent), transparent 70%),
+    radial-gradient(26% 24% at 38% 58%, color-mix(in srgb,#d8c9a3 5%,transparent), transparent 68%),
+    radial-gradient(38% 30% at 74% 78%, color-mix(in srgb,var(--accent) 10%,transparent), transparent 72%);
+  --lp3-stage-bg:
+    radial-gradient(1200px 620px at 14% -14%, color-mix(in srgb,var(--accent) 6%,transparent), transparent 70%),
+    radial-gradient(1000px 580px at 100% 116%, color-mix(in srgb,var(--accent) 3%,transparent), transparent 66%),
+    linear-gradient(180deg, color-mix(in srgb,var(--panel) 55%,var(--bg)) 0%, var(--bg) 62%);
+  --lp3-wash-img:
+    url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="300" height="300" filter="url(%23g)" opacity="0.045"/></svg>'),
+    linear-gradient(180deg, color-mix(in srgb,var(--panel) 30%,transparent) 0%, transparent 30%, color-mix(in srgb,var(--bg) 45%,transparent) 100%);
+}
+/* 三个工作台根节点 = 舞台（有对应空态时） */
+.ui-empty-stage-aurora .viewer-workbench:has(.lp3.ed:not(.in-terminal)),
+.ui-empty-stage-aurora .file-browser-workbench:has(.browser-file-column-body > .lp3.ed),
+.ui-empty-stage-aurora .workspace-panel:has(> .lp3.ed){
+  position:relative;
+  background:var(--lp3-stage-bg);
+}
+.ui-empty-stage-aurora .viewer-workbench:has(.lp3.ed:not(.in-terminal))::before,
+.ui-empty-stage-aurora .file-browser-workbench:has(.browser-file-column-body > .lp3.ed)::before,
+.ui-empty-stage-aurora .workspace-panel:has(> .lp3.ed)::before{
+  content:"";position:absolute;inset:-12%;
+  background-image:var(--lp3-aurora-img);
+  transform:rotate(-6deg);
+  animation:lp3-aurora 18s ease-in-out infinite alternate;
+  will-change:transform;pointer-events:none}
+@keyframes lp3-aurora{0%{transform:rotate(-6deg) translateY(-1.2%)}100%{transform:rotate(-6deg) translateY(1.2%) scale(1.04)}}
+.ui-empty-stage-aurora .viewer-workbench:has(.lp3.ed:not(.in-terminal))::after,
+.ui-empty-stage-aurora .file-browser-workbench:has(.browser-file-column-body > .lp3.ed)::after,
+.ui-empty-stage-aurora .workspace-panel:has(> .lp3.ed)::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:var(--lp3-wash-img)}
+/* 内衬面退底：沟槽、工具行、表格 padding、滚动条槽全部让舞台透上来 */
+.ui-empty-stage-aurora .viewer-workbench:has(.lp3.ed:not(.in-terminal)) :is(.viewer-shell,.viewer-toolbar-row,.viewer-actions-strip,.result-tab-strip,.viewer-empty-gutter){background:transparent}
+.ui-empty-stage-aurora .file-browser-workbench:has(.browser-file-column-body > .lp3.ed) :is(.browser-column,.browser-column-head,.file-table,.file-table-head,.tree-list){background:transparent}
+/* 内容列里的 lp3 退为透明容器（舞台已在工作台层），避免双层极光叠灰 */
+.ui-empty-stage-aurora .viewer-workbench:has(.lp3.ed:not(.in-terminal)) .lp3.ed,
+.ui-empty-stage-aurora .file-browser-workbench:has(.browser-file-column-body > .lp3.ed) .lp3.ed{background:transparent}
+.ui-empty-stage-aurora .viewer-workbench:has(.lp3.ed:not(.in-terminal)) .lp3.ed::before,
+.ui-empty-stage-aurora .viewer-workbench:has(.lp3.ed:not(.in-terminal)) .lp3.ed::after,
+.ui-empty-stage-aurora .file-browser-workbench:has(.browser-file-column-body > .lp3.ed) .lp3.ed::before,
+.ui-empty-stage-aurora .file-browser-workbench:has(.browser-file-column-body > .lp3.ed) .lp3.ed::after{content:none}
+
+/* ---------- 空态舞台 · 细纸纹（2026-11-12 第三选项） ----------
+   不规则噪声纹理（原型「细纸纹」同款 SVG turbulence），静态零动画零成本；
+   与极光同策略：舞台提升到工作台根节点，内衬面退底，白边不出现 */
+.ui-empty-stage-paper{
+  --lp3-paper-img:
+    url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="560" height="560"><filter id="f"><feTurbulence type="fractalNoise" baseFrequency="0.55" numOctaves="2" seed="11" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><filter id="m"><feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="3" seed="4" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="560" height="560" filter="url(%23f)" opacity="0.11"/><rect width="560" height="560" filter="url(%23m)" opacity="0.14"/></svg>');
+}
+/* 终端覆盖层豁免（in-terminal 自带不透明深底，见 term-dark）—— 纸纹不进终端 */
+.ui-empty-stage-paper .lp3.ed:not(.in-terminal){background-color:var(--bg);background-image:var(--lp3-paper-img)}
+.ui-empty-stage-paper .viewer-workbench:has(.lp3.ed:not(.in-terminal)),
+.ui-empty-stage-paper .file-browser-workbench:has(.browser-file-column-body > .lp3.ed),
+.ui-empty-stage-paper .workspace-panel:has(> .lp3.ed){
+  position:relative;
+  background-color:var(--bg);
+  background-image:var(--lp3-paper-img)}
+.ui-empty-stage-paper .viewer-workbench:has(.lp3.ed:not(.in-terminal)) :is(.viewer-shell,.viewer-toolbar-row,.viewer-actions-strip,.result-tab-strip),
+.ui-empty-stage-paper .file-browser-workbench:has(.browser-file-column-body > .lp3.ed) :is(.browser-column,.browser-column-head,.file-table,.file-table-head,.tree-list){background:transparent}
+.ui-empty-stage-paper .viewer-workbench:has(.lp3.ed:not(.in-terminal)) .lp3.ed,
+.ui-empty-stage-paper .file-browser-workbench:has(.browser-file-column-body > .lp3.ed) .lp3.ed{background-color:transparent;background-image:none}
+
+
+/* editorial 内容列：左对齐顶排，水印层级之上；圆徽章退役（editorial 语言无图标位） */
+.lp3.ed .lp3-icwrap{display:none}
+.lp3.ed .lp3-inner{align-items:flex-start;text-align:left;width:min(680px,100%);max-width:100%;padding:44px clamp(24px,8%,96px) 36px 8%;transform:none;position:relative;z-index:1;justify-content:flex-start}
+.lp3.ed .lp3-title{font-size:26px;font-weight:650;letter-spacing:-.022em;line-height:1.25}
+.lp3.ed .lp3-sub{font-size:12.5px;color:var(--ink-soft);line-height:1.8;margin-top:9px;max-width:44em}
+.lp3.ed .lp3-acts{margin-top:20px}
+.lp3.ed .lp3-steps{margin-top:18px}
+.lp3.ed .lp3-fade{align-items:flex-start;margin-top:26px}
+.lp3.ed .lp3-sub{max-width:44em}
+.lp3.ed .lp3-acts,.lp3.ed .lp3-steps{justify-content:flex-start}
+/* 水印（功能区线稿）：完整可见、不出血 —— 大面积区域上出血裁切只剩怪圆角（2026-11-12 实测），
+   收进右下角内侧；透明度 13%（Boss：8% 在浅底上清晰度不够）；
+   尺寸取中档（Boss 裁定：180/24% 太小没存在感，260/36% 太大喧宾夺主） */
+/* SLC 字标水印（2026-11-12 Boss 定稿 E 款 · 原型 slc-watermark-deformed.html）
+   替代旧 StageMark 具象线稿四件套 —— 旧版各画各的具象物，圆角/描边/占比全不同。
+   此版：一笔走线穿过 SLC + skewX(-8)，尺寸全用 cqw 随容器等比缩放，永不裁切。 */
+/* 尺寸（2026-11-12 实装翻车修正）：
+   原型 56cqw 是相对 672px 的演示 tile；实装里 .lp3 没有 container-type，
+   cqw 一路解析到 .app-shell(1280px) → 56cqw = 717px，水印放大近 2 倍反客为主。
+   改为固定区间 + 随容器百分比收敛：大屏封顶 260px，小屏按 16% 缩。 */
+.slc-wm{
+  position:absolute; right:4%; bottom:5%; width:clamp(150px, 16%, 260px);
+  pointer-events:none; user-select:none; z-index:0;
+  color:color-mix(in srgb, var(--accent) 15%, transparent);
+  display:flex; flex-direction:column; align-items:flex-end; gap:6px;
+}
+.slc-wm svg{ width:100%; height:auto; display:block; }
+.slc-wm-word{
+  font-family:var(--mono);
+  font-size:8px;
+  letter-spacing:.3em;
+  color:var(--ink-muted);
+  white-space:nowrap; opacity:.5;
+}
+/* 暗色主题：字标提亮半档，与 term-dark 下的旧水印同一处理 */
+.lp3.term-dark .slc-wm{ color:color-mix(in srgb, var(--accent) 30%, transparent); }
+/* 旧 StageMark 规则退役（.lp3-mark 无引用） */
+/* livebar：细进度线（进行中空态 ③⑨ 的 loading 语言，退役 spinner） */
+.lp3-livebar{display:block;margin-top:20px;width:min(300px,80%);height:5px;border-radius:999px;background:color-mix(in srgb,var(--ink) 5.5%,transparent);overflow:hidden;position:relative}
+.lp3-livebar i{position:absolute;top:0;bottom:0;left:0;width:42%;border-radius:999px;background:var(--accent);animation:lg-slide 1.4s ease-in-out infinite}
+/* 快捷键键帽（⌘K / Ctrl K 就近提示，紧贴主按钮） */
+.lp3-kbd{display:inline-flex;align-items:center;height:30px;padding:0 11px;border-radius:999px;
+  border:1px dashed color-mix(in srgb,var(--ink) 20%,transparent);
+  font-family:var(--mono);font-size:10.5px;color:var(--ink-soft);flex:none;cursor:pointer}
+/* 「上次使用」徽标 + 状态点（门面 ⑥ 快捷连接行） */
+.lp3-last{margin-left:2px;font-size:9px;font-weight:600;color:var(--accent-strong);flex:none;
+  background:color-mix(in srgb,var(--accent) 9%,transparent);
+  border:1px solid color-mix(in srgb,var(--accent) 28%,transparent);border-radius:999px;padding:1px 7px}
+/* 快捷列表尾行：查看全部（真实总数，点击打开检索） */
+.lp3-qall{display:flex;align-items:center;gap:10px;width:100%;height:31px;padding:0 12px;font-size:var(--fs-2xs);
+  color:var(--ink-muted);font-family:var(--mono);cursor:pointer;border-radius:var(--r-s);border:none;background:transparent;text-align:left;margin-top:2px}
+.lp3-qall:hover{background:var(--accent-soft);color:var(--ink)}
+.lp3-qall .qact{margin-left:auto;flex:none;font-size:var(--fs-2xs);font-weight:600;color:var(--accent-strong)}
+/* 情境侧栏（2026-11-12 Boss：editorial 大面积右侧留白太空）：真实数据面板，宽屏显示 */
+/* ============================================================================
+   数码屏数据面板（2026-11-12 v2 · 按原型 no-server-facade-lcd.html .lcd）
+   v1 实装翻车点（Boss 截图）：内层 .lcd-cell 重复套边框 → 数字外多出方框；
+     .seg line-height:.9 裁掉字形上下缘；左列嵌套两层 cell → 框套框。
+   v2：去掉所有内层边框（分隔线只由 .lcd-grid 的两条竖线 + 左列一条横线承担），
+     line-height 放到 1，数字上下留足呼吸，字体舒展。
+   ============================================================================ */
+.lp3-aside.lcd{
+  position:absolute; right:clamp(32px,5%,72px); top:44px; width:330px; z-index:2;
+  background:var(--panel); border:1px solid var(--line); border-radius:var(--r-l);
+  box-shadow:0 1px 2px rgba(28,30,26,.04);
+  padding:14px 18px 14px;
+  display:block; box-sizing:border-box;
+}
+
+/* 表头 */
+.lcd-head{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 12px;border-bottom:1px solid var(--line)}
+.lcd-head-t{display:flex;align-items:center;gap:8px}
+.lcd-led{width:6px;height:6px;border-radius:999px;background:var(--accent);flex:none;animation:lcd-pulse 2.4s ease-in-out infinite}
+@keyframes lcd-pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.lcd-head b{font-size:var(--fs-sm);font-weight:600;letter-spacing:.02em;color:var(--ink)}
+.lcd-eyebrow{font-family:var(--mono);font-size:8.5px;letter-spacing:.14em;color:var(--ink-muted)}
+
+/* 网格：左列（服务器/分组，上下两格）+ 右列（最近使用，跨两行） */
+.lcd-grid{display:grid;grid-template-columns:1fr 1.15fr;margin-top:4px}
+.lcd-col{display:flex;flex-direction:column;border-right:1px solid var(--line)}
+.lcd-col > .lcd-cell + .lcd-cell{border-top:1px solid var(--line)}
+
+/* 单元格本身无任何边框 —— 分隔只来自 .lcd-col 的右边线与内部横线 */
+.lcd-cell{display:flex;flex-direction:column;gap:6px;padding:14px 12px 12px 2px}
+.lcd-cell-big{padding:14px 2px 12px 16px;align-items:center;justify-content:center}
+
+.lcd-label{font-size:10px;color:var(--ink-soft);letter-spacing:.04em;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.lcd-bar{display:inline-block;width:4px;height:10px;flex:none;border-radius:1px;
+  background:linear-gradient(180deg,var(--accent),color-mix(in srgb,var(--accent) 40%,transparent))}
+
+/* 数字容器：给足上下呼吸，不裁切 */
+.lcd-num{display:flex;align-items:baseline;line-height:1;min-height:0}
+
+/* 七段码数字（原型 .seg：DSEG7 + 斜体 + .06em 字距）
+   line-height 从 .9 提到 1.12 —— .9 会把字形上下缘切掉（Boss 截图） */
+.lcd-num .lcd-seg{
+  font-family:"DSEG7",var(--mono);
+  font-weight:700; font-style:italic; letter-spacing:.06em;
+  line-height:1.12;
+  color:var(--ink);
+  font-variant-numeric:normal;
+  display:inline-block;
+  padding-bottom:2px;
+}
+
+.lcd-unit{font-size:10px;color:var(--ink-soft);font-family:var(--mono);
+  font-style:normal;font-weight:500;letter-spacing:.02em;white-space:nowrap;line-height:1.4}
+
+.lcd-sub{font-family:var(--mono);font-size:9.5px;color:var(--ink-muted);text-align:center;
+  letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;line-height:1.6}
+
+.lcd-foot{margin-top:12px;padding:10px 2px 0;border-top:1px solid var(--line);
+  display:flex;justify-content:space-between;align-items:baseline}
+.lcd-foot span{font-family:var(--mono);font-size:9px;letter-spacing:.08em;color:var(--ink-muted)}
+
+/* 窄屏让位（原型同规则） */
+@container slc-viewer (max-width: 1080px){
+  .lp3-aside.lcd{display:none}
+  .lp3-aside{display:none}
+}
+
+
+/* 查看区内的空态/加载态底色对齐日志正文（用户反馈 2026-11-09：日志预览区上下左右
+   padding 空隙的底色与内容区不一致，四周露出一圈深灰接缝）。
+   成因：`.viewer-shell` 用 16px 左右 padding + 8px 下 padding 做正文呼吸，沟槽透出
+   的是 --panel；而空态 `.lp3` 自带一层 --bg（比 --panel 深一档），只铺在内容盒里，
+   于是「沟槽浅、内容深」形成可见色差。有日志时不会暴露，因为正文 `.console-block`
+   本身也是 --panel（theme-modern-v2.css §31 收编节），与沟槽同色。
+   这里把空态/加载态一并改成 --panel，让「有内容 / 无内容」两种状态完全同底色，
+   切换时不再跳色。仅限查看区，终端与文件目录的空态维持原 --bg 层次。 */
+.theme-modern .pip-viewer-wrap .lp3,
+.theme-modern .pip-viewer-root .lp3,
+.theme-modern .pip-viewer-wrap .file-loading-overlay.lpload,
+.theme-modern .pip-viewer-root .file-loading-overlay.lpload{
+  background:var(--panel);
+}
+.lp3-inner{display:flex;flex-direction:column;align-items:center;text-align:center;width:400px;max-width:88%;padding:0 24px;transform:translateY(-6%);animation:lp3-softin .5s cubic-bezier(.2,.7,.3,1) both}
+@keyframes lp3-softin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+.lp3-icwrap{position:relative;width:62px;height:62px;margin-bottom:18px;flex:none}
+.lp3-icwrap::before{content:"";position:absolute;inset:-54px;border-radius:50%;pointer-events:none;
+  background:
+    radial-gradient(circle,color-mix(in srgb,var(--accent) 11%,transparent) 0%,transparent 52%),
+    radial-gradient(circle,color-mix(in srgb,var(--accent) 4%,transparent) 34%,transparent 74%)}
+.lp3-ic{position:absolute;inset:0;border-radius:999px;display:grid;place-items:center;color:var(--accent);
+  background:var(--panel);border:1px solid var(--line);
+  box-shadow:0 1px 2px rgba(0,0,0,.03),0 14px 30px color-mix(in srgb,var(--accent) 8%,transparent)}
+.lp3-ic svg{width:21px;height:21px}
+.lp3-ic-live{animation:lp3-icglow 2.6s ease-in-out infinite}
+@keyframes lp3-icglow{0%,100%{box-shadow:0 1px 2px rgba(0,0,0,.03),0 14px 30px color-mix(in srgb,var(--accent) 8%,transparent)}50%{box-shadow:0 1px 2px rgba(0,0,0,.03),0 14px 34px color-mix(in srgb,var(--accent) 15%,transparent)}}
+.lp3-ring{position:absolute;inset:-2px;border-radius:999px;border:1.5px solid color-mix(in srgb,var(--accent) 32%,transparent);animation:lp3-ripple 2.6s ease-out infinite;pointer-events:none}
+@keyframes lp3-ripple{0%{transform:scale(1);opacity:.5}100%{transform:scale(1.42);opacity:0}}
+.lp3-title{font-size:var(--fs-md);font-weight:600;letter-spacing:-.012em;color:var(--ink)}
+.lp3-sub{font-size:11.5px;color:var(--ink-muted);line-height:1.75;margin-top:6px;max-width:28em}
+.lp3-acts{display:flex;gap:9px;margin-top:19px;flex-wrap:wrap;justify-content:center}
+.btn2{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 16px;font-size:11.5px;font-weight:550;
+  border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;white-space:nowrap;
+  transition:background .16s ease,border-color .16s ease,box-shadow .16s ease}
+.btn2:hover:not(:disabled){background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 28%,transparent);color:var(--ink)}
+.btn2:disabled{opacity:.45;cursor:default}
+.btn2-pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent);box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 22%,transparent)}
+/* hover 补 color：.btn2:hover 的 ink 会压过 pri 基础色（深底配深字不可读，2026-11-02 实测） */
+.btn2-pri:hover:not(:disabled){background:var(--accent-strong);border-color:var(--accent-strong);color:var(--on-accent)}
+/* 流程性空态扩展：内联步骤行 + 情境列表（EmptyWorkbench 退役形态，06 页） */
+.lp3-steps{display:flex;gap:16px;margin-top:18px;flex-wrap:wrap;justify-content:center}
+.lp3-step{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-2xs);color:var(--ink-muted)}
+.lp3-step i{font-style:normal;font-family:var(--mono);font-size:9.5px;width:16px;height:16px;border-radius:999px;border:1px solid var(--line);display:grid;place-items:center;background:var(--panel);color:var(--ink-soft);flex:none}
+.lp3-step-cur{color:var(--ink);font-weight:550}
+.lp3-step-cur i{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+/* 情境列表（快速连接）：结构化行 —— 点 + 名称 + mono 地址 + 动作，细线分隔、整行可点 */
+.lp3-qlist{margin-top:14px;width:380px;max-width:100%}
+.lp3-qrow{display:flex;align-items:center;gap:10px;width:100%;height:31px;padding:0 12px;font-size:11.5px;color:var(--ink-soft);cursor:pointer;border-radius:var(--r-s);border:none;background:transparent;text-align:left}
+.lp3-qrow + .lp3-qrow{border-top:1px solid var(--line)}
+.lp3-qrow:hover{background:var(--accent-soft);color:var(--ink)}
+.lp3-qrow b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lp3-qrow .qmeta{margin-left:auto;flex:0 1 auto;min-width:0;font-family:var(--mono);font-size:9.5px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lp3-qrow .qact{flex:none;margin-left:12px;font-size:var(--fs-2xs);font-weight:600;color:var(--accent-strong);white-space:nowrap}
+.lp3-qrow:hover .qact{text-decoration:underline;text-underline-offset:2px}
+.lp3-qdot{width:5px;height:5px;border-radius:999px;background:var(--dot-idle);flex:none}
+/* 终端容器内：绝对定位铺满（沿用旧 .in-terminal 约定） */
+.lp3.in-terminal{position:absolute;inset:0;height:auto;z-index:6}
+/* 终端连接态深色作用域（2026-11-12 对接原型 ④）：
+   覆盖层**自带不透明终端底 #101410**（2026-11-12 Boss：纸纹侵入根治）——
+   自给自足，无论背后是什么舞台（solid/paper/aurora）都不透；
+   文案写死浅色（铁则），不吃主题 token */
+.lp3.term-dark{background:#101410;color:#e6ebe4}
+.lp3.term-dark .lp3-title{color:#e6ebe4}
+.lp3.term-dark .lp3-sub{color:#9fb0a4}
+.lp3.term-dark .lp3-chip{background:rgba(230,235,228,.05);border-color:rgba(230,235,228,.14);color:#9fb0a4}
+.lp3.term-dark .lp3-livebar{background:rgba(230,235,228,.08)}
+.lp3.term-dark .lp3-fade i{background:rgba(230,235,228,.1)}
+.lp3.term-dark .lp3-mark{color:#7ea88f;opacity:.1}
+/* 连接 loading 位置：垂直居中（2026-11-12 Boss）——顶部 44px 是 banner 打印区，
+   原左上排版在淡出瞬间与首行输出重叠；居中后淡出交棒无文字碰撞 */
+.lp3.in-terminal.term-dark .lp3-inner{justify-content:center;padding-top:0;padding-bottom:0}
+/* 退场过渡（2026-11-12 Boss：连接 loading 生硬消失）：常驻挂载 + 透明度淡出，
+   渐变里露出底下画布；pointer-events 放行不挡终端交互 */
+.lp3.term-dark{opacity:1;transition:opacity .28s ease}
+.lp3.term-dark.lp3-leave{opacity:0;pointer-events:none}
+/* ⑦ PiP / 独立小窗（720×420 起，chrome 定稿 2026-11-02）：halo 复用窄档形态，
+   压缩光晕半径与上移量，避免小窗内光晕溢出裁切 */
+.pip-viewer-root .lp3-icwrap::before{inset:-40px}
+.pip-viewer-root .lp3-inner{transform:none;width:auto;max-width:92%}
+/* 幽灵行：定宽 300px 长短相间，纯装饰（仅 ①），不做 loading 歧义 */
+.lp3-fade{margin-top:22px;display:flex;flex-direction:column;align-items:center;gap:7px;width:300px;max-width:72%}
+.lp3-fade i{display:block;height:5px;border-radius:999px;background:color-mix(in srgb,var(--ink) 5.5%,transparent)}
+/* chip：fit-content 定形；截断省略由内层承担（flex 容器上 text-overflow 不生效） */
+.lp3-chip{display:inline-flex;align-items:center;margin-top:16px;height:27px;padding:0 13px;border-radius:999px;
+  background:var(--panel-muted);border:1px solid var(--line);
+  font-family:var(--mono);font-size:10px;color:var(--ink-muted);white-space:nowrap;max-width:100%}
+.lp3-chip-t{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lp3-sep{margin:0 2px;opacity:.4}
+/* live chip 前缀脉冲点 + 打点省略 */
+.lp3-dot{display:inline-block;width:6px;height:6px;border-radius:999px;background:var(--accent);margin-right:2px;flex:none;animation:lp3-pulse 1.6s ease-in-out infinite}
+@keyframes lp3-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+/* 打点位固定预留宽度（mono 3 中点 ≈ 1.8em）：动画只换内容不换宽度，
+   避免 chip 随帧抖动（用户 2026-11-02 实测） */
+.lp3-ellip{display:inline-block;width:1.8em;text-align:left}
+.lp3-ellip::after{content:"";animation:lp3-dots 1.2s steps(1) infinite}
+@keyframes lp3-dots{0%{content:""}25%{content:"·"}50%{content:"··"}75%{content:"···"}}
+/* 窄档：判据挂区域容器 slc-viewer（布局梳理 §6：一条行只看自己区域） */
+@container slc-viewer (max-width: 640px){
+  .lp3-inner{width:auto;max-width:92%}
+  .lp3-acts{flex-direction:column;align-items:stretch;width:220px}
+  .lp3-acts .btn2{width:100%}
+}
+
+/* ---------- 统一 logo 加载语言（L1.0 启动页 / L3.0 文件加载 / L4.2 重启遮罩） ---------- */
+.lg-rip{position:relative;display:block}
+.lg-mark{position:relative;width:56px;height:56px;border-radius:22.5%;
+  background:linear-gradient(160deg,var(--panel) 0%,var(--panel-muted) 100%);
+  border:1px solid var(--line);box-shadow:0 6px 18px rgba(15,32,51,.10);
+  display:flex;flex-direction:column;justify-content:center;gap:6px;padding:0 13px}
+.lg-mark-sm{width:44px;height:44px;padding:0 10px;gap:5px}
+.lg-row{display:flex;align-items:center;gap:4px;height:5px;animation:lg-row 1.8s ease-in-out infinite}
+.lg-row:nth-child(2){animation-delay:.25s}
+.lg-row:nth-child(3){animation-delay:.5s}
+@keyframes lg-row{0%,100%{opacity:.4}50%{opacity:1}}
+.lg-dot{width:5px;height:5px;border-radius:999px;flex:none}
+.lg-dot-g{background:#2fb87b}.lg-dot-a{background:#e0a020}.lg-dot-r{background:#e05f5f}
+.lg-bar{display:block;height:5px;border-radius:999px;background:color-mix(in srgb,var(--ink) 24%,transparent)}
+.lg-ring{position:absolute;inset:-2px;border-radius:22.5%;border:1.5px solid color-mix(in srgb,var(--accent) 32%,transparent);animation:lg-ripple 2.6s ease-out infinite;pointer-events:none}
+.lg-ring-2{animation-delay:1.3s}
+@keyframes lg-ripple{0%{transform:scale(1);opacity:.5}100%{transform:scale(1.42);opacity:0}}
+.lg-unit{display:flex;flex-direction:column;align-items:center;text-align:center;animation:lp3-softin .5s cubic-bezier(.2,.7,.3,1) both}
+.lg-file{margin-top:14px;display:flex;align-items:baseline;gap:8px;font-size:12.5px;max-width:300px}
+.lg-file b{font-weight:650;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lg-file span{font-size:10.5px;color:var(--ink-muted);white-space:nowrap;flex:none}
+/* 进度条 = 幽灵行同形（5px 圆头），accent 扫动（不定态） */
+.lg-progress{margin-top:10px;width:300px;max-width:72%;height:5px;border-radius:999px;background:color-mix(in srgb,var(--ink) 5.5%,transparent);overflow:hidden;position:relative}
+.lg-progress i{position:absolute;top:0;bottom:0;left:0;width:42%;display:block;border-radius:999px;background:var(--accent);animation:lg-slide 1.4s ease-in-out infinite}
+@keyframes lg-slide{0%{transform:translateX(-100%)}100%{transform:translateX(340%)}}
+.lg-note{margin-top:8px;display:flex;justify-content:space-between;align-items:baseline;gap:12px;width:300px;max-width:72%;font-size:10.5px;color:var(--ink-muted)}
+.lg-note b{color:var(--ink-soft);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lg-note span{white-space:nowrap;flex:none}
+
+/* ---------- 懒加载面板兜底占位（2026-11-16） ----------
+   终端面板 / 对比面板 / 文件预览改为 React.lazy 后，chunk 到位前需要一块占位，
+   否则会出现空白块。这里复用 lg-* 加载语言（与启动页、读文件遮罩同源），
+   铺满父容器并居中；父容器本身已有定位/尺寸，故只做 inset 铺底。 */
+.lazy-panel-fallback{
+  position:absolute;inset:0;z-index:1;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--bg);
+}
+
+/* ---------- L3.0 打开文件加载：无卡浮层 ----------
+   loading 与空占位互斥：本浮层仅在内容为空的加载期渲染（App.tsx 分支互斥）
+   定位沿用 .file-loading-overlay 既有规则（styles-pip-toast.css 512），此处只覆盖底色 */
+.file-loading-overlay.lpload{
+  background:var(--bg);
+}
+
+@media (prefers-reduced-motion:reduce){
+  .lp3-inner,.lp3-ic-live,.lp3-ring,.lp3-dot,.lg-row,.lg-ring,.lg-unit,.lg-progress i,.ui-empty-stage-aurora .lp3.ed::before{animation:none !important}
+}
+
+/* L4.2 重启遮罩：LogoLoader 与既有 .restart-splash 结构的间距衔接 */
+.restart-splash .lg-rip{margin-bottom:14px}
+.restart-splash .restart-splash-status{margin-top:16px}
+/* 重启遮罩舞台语言与启动页对齐（2026-11-12）：accent 辉光 + livebar 细进度线 */
+.settings-update-restart-overlay{background:
+  radial-gradient(1200px 620px at 14% -14%, color-mix(in srgb,var(--accent) 12%,transparent), transparent 70%),
+  radial-gradient(1000px 580px at 100% 116%, color-mix(in srgb,var(--accent) 6%,transparent), transparent 66%),
+  linear-gradient(180deg, color-mix(in srgb,var(--panel) 70%,var(--bg)) 0%, var(--bg) 62%)}
+.restart-splash-livebar{margin-top:16px;width:220px;height:5px;border-radius:999px;background:color-mix(in srgb,var(--ink) 8%,transparent);overflow:hidden;position:relative}
+.restart-splash-livebar i{position:absolute;top:0;bottom:0;left:0;width:42%;border-radius:999px;background:var(--accent);animation:lg-slide 1.4s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.restart-splash-livebar i{animation:none}}
+
+/* ============================================================================
+   目录加载中的同构骨架行（2026-11-12 重做；此前用 connect-spinner 旧语言）
+   语言：不是「转圈 + 一句话」，而是画出文件表即将出现的形状 —— 复选框 + 文件图标
+   + 名称条 + 大小/时间/类型三列短条，与真实行同构；行内微光错峰呼吸表示进行中。
+   ============================================================================ */
+.dir-skel{display:flex;flex-direction:column;padding:6px 0}
+.dir-skel-row{
+  display:grid;
+  grid-template-columns:26px 18px minmax(0,1fr) 70px 92px 56px;
+  align-items:center; gap:12px;
+  height:34px; padding:0 14px;
+  border-bottom:1px solid var(--hairline, #e7e8e1);
+}
+.dir-skel-row:last-child{border-bottom:none}
+.dir-skel-box{
+  width:14px;height:14px;border-radius:3px;border:1.5px solid var(--line);
+  background:var(--panel);justify-self:center;flex:none;
+}
+.dir-skel-ico{width:14px;height:14px;border-radius:3px;background:var(--panel-muted);justify-self:center}
+.dir-skel-bar{
+  height:8px;border-radius:4px;
+  background:linear-gradient(90deg,
+    color-mix(in srgb,var(--ink) 7%,transparent) 0%,
+    color-mix(in srgb,var(--ink) 13%,transparent) 50%,
+    color-mix(in srgb,var(--ink) 7%,transparent) 100%);
+  background-size:200% 100%;
+  animation:dir-skel-shimmer 1.6s ease-in-out infinite;
+}
+.dir-skel-bar.short{width:60%}
+.dir-skel-bar.mid{width:78%}
+/* 错峰：每行延迟 120ms，形成一条向下流动的呼吸 */
+.dir-skel-row:nth-child(2) .dir-skel-bar{animation-delay:.12s}
+.dir-skel-row:nth-child(3) .dir-skel-bar{animation-delay:.24s}
+.dir-skel-row:nth-child(4) .dir-skel-bar{animation-delay:.36s}
+.dir-skel-row:nth-child(5) .dir-skel-bar{animation-delay:.48s}
+.dir-skel-row:nth-child(6) .dir-skel-bar{animation-delay:.6s}
+.dir-skel-row:nth-child(7) .dir-skel-bar{animation-delay:.72s}
+.dir-skel-row:nth-child(8) .dir-skel-bar{animation-delay:.84s}
+@keyframes dir-skel-shimmer{
+  0%{background-position:150% 0}
+  100%{background-position:-50% 0}
+}
+/* 骨架底部状态行（带上真实进度文案，不丢信息） */
+.dir-skel-note{
+  display:flex;align-items:center;gap:7px;
+  padding:10px 14px 4px;font-size:var(--fs-2xs);color:var(--ink-muted);
+}
+.dir-skel-note .dots{display:inline-flex;gap:3px}
+.dir-skel-note .dots i{
+  width:4px;height:4px;border-radius:50%;background:var(--ink-muted);
+  animation:dir-skel-dot 1.2s ease-in-out infinite;
+}
+.dir-skel-note .dots i:nth-child(2){animation-delay:.15s}
+.dir-skel-note .dots i:nth-child(3){animation-delay:.3s}
+@keyframes dir-skel-dot{0%,100%{opacity:.25}50%{opacity:.9}}
+@media (prefers-reduced-motion:reduce){
+  .dir-skel-bar,.dir-skel-note .dots i{animation:none}
+}

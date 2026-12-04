@@ -1424,32 +1424,27 @@
   min-width: 0;
 }
 
-/* ============================================================
-   命令卡折叠行（tai-step-*，2026-11-10 新增）
-   旧 .tai-cmd-* 大卡片规则保留未删，便于回滚；组件已不再使用它们。
-   目标：折叠态一行 ~24px；展开后是浅色代码块（不是纯黑终端）。
-   ============================================================ */
+/* 终端命令：折叠为一行，展开时只保留一个连续的内容面。 */
 .tai-dropdown .tai-step {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  min-width: 0;
+  border-radius: 7px;
+  transition: background 0.15s ease;
 }
 .tai-dropdown .tai-step:hover {
-  background: #fbfbfa;
+  background: var(--panel-muted, #f5f5f5);
 }
 .tai-dropdown .tai-step.is-open {
-  border-color: var(--line, #eaeaea);
-  background: var(--panel, #ffffff);
+  background: var(--panel-muted, #f5f5f5);
 }
 
 /* 折叠头：一行 */
 .tai-dropdown button.tai-step-head {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   width: 100%;
   min-width: 0;
-  padding: 4px 6px;
+  padding: 7px 10px;
   border: none;
   background: none;
   border-radius: 7px;
@@ -1459,7 +1454,7 @@
   color: var(--ink-soft, #666);
 }
 .tai-dropdown button.tai-step-head:hover {
-  background: var(--panel-muted, #f5f5f5);
+  color: var(--ink, #171717);
 }
 /* 状态符：✓ ✗ ○ ▸ 四选一 */
 .tai-dropdown .tai-step-ic {
@@ -1497,6 +1492,9 @@
   font-size: 10.5px;
   color: var(--ink-muted, #8f8f8f);
 }
+.tai-dropdown .tai-step-spacer {
+  flex: 1;
+}
 .tai-dropdown .tai-step-chev {
   flex: none;
   color: #c0c4c9;
@@ -1510,23 +1508,18 @@
 
 /* 展开区 */
 .tai-dropdown .tai-step-body {
-  margin: 2px 6px 6px 20px;
-  border: 1px solid var(--line, #eaeaea);
-  border-radius: 7px;
-  overflow: hidden;
-  background: var(--panel, #ffffff);
+  min-width: 0;
+  padding: 0 12px 10px 29px;
 }
 /* 命令行 */
 .tai-dropdown .tai-step-cmd {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  padding: 6px 8px;
-  background: var(--panel-muted, #f5f5f5);
-  border-bottom: 1px solid var(--line, #eaeaea);
+  gap: 8px;
+  padding: 4px 0 8px;
   font-family: var(--mono-font-family, monospace);
-  font-size: 10.5px;
-  line-height: 1.55;
+  font-size: var(--fs-xs);
+  line-height: 1.6;
 }
 .tai-dropdown .tai-step-cmd .p {
   flex: none;
@@ -1539,7 +1532,7 @@
   min-width: 0;
   color: var(--ink, #171717);
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 .tai-dropdown button.tai-step-cmd .cp,
 .tai-dropdown .tai-step-cmd .cp {
@@ -1554,20 +1547,20 @@
   color: var(--ink-muted, #8f8f8f);
 }
 .tai-dropdown .tai-step-cmd .cp:hover {
-  background: #e9ece5;
+  background: var(--panel, #ffffff);
   color: var(--ink, #171717);
 }
 
-/* 输出：浅色代码块（GitHub light 配色），不是纯黑终端 */
+/* 输出留在同一内容面，长输出可独立滚动。 */
 .tai-dropdown .tai-step-out {
   margin: 0;
-  padding: 7px 9px;
+  padding: 8px 0;
   max-height: 150px;
   overflow: auto;
-  background: #f7f8f6;
-  color: #2b2f2a;
+  border-top: 1px solid var(--line, #eaeaea);
+  color: var(--ink-soft, #666);
   font-family: var(--mono-font-family, monospace);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   line-height: 1.7;
   white-space: pre-wrap;
   word-break: break-all;
@@ -1577,18 +1570,17 @@
   height: 8px;
 }
 .tai-dropdown .tai-step-out::-webkit-scrollbar-thumb {
-  background: #cfd3cc;
+  background: var(--line-strong, #d4d4d4);
   border-radius: 4px;
 }
 
-/* 卡脚 */
+/* 操作区无独立边框与背景。 */
 .tai-dropdown .tai-step-ft {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
+  padding: 7px 0 0;
   border-top: 1px solid var(--line, #eaeaea);
-  background: var(--panel, #ffffff);
 }
 .tai-dropdown .tai-step-ft .sp {
   flex: 1;

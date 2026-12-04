@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>终端 · Server Log Console</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <style>
+  @layer features {
+    /* ── 上下文面板 ── */
+    .tm-h3 { display: flex; align-items: center; gap: var(--sp-1); }
+    .tm-h3 .act { margin-left: auto; }
+    .tm-list { display: flex; flex-direction: column; gap: 1px; }
+    .tm-hfilter { margin-bottom: var(--sp-1); }
+    .tm-empty-s { padding: var(--sp-2); font-size: var(--fs-s); color: var(--ink-3); }
+    .tm-sess { display: flex; align-items: center; gap: var(--sp-2); width: 100%; text-align: left; }
+    .tm-sname { flex: 1; min-width: 0; display: grid; }
+    .tm-sname > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tm-sname .mono { font-size: var(--fs-xs); }
+    .tm-sess .meta { flex: none; font-size: var(--fs-xs); }
+    .tm-sess .meta.warn { color: var(--warn); }
+    .tm-sess .meta.err { color: var(--err); }
+    .tm-hrow { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--h-ctl-s); padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--r-s); font-family: var(--font-mono); font-size: var(--fs-s); color: var(--ink-2); cursor: pointer; }
+    .tm-hrow:hover { background: var(--surface-2); color: var(--ink); }
+    .tm-hrow .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tm-hrow.risk { color: var(--err); background: var(--err-soft); }
+    .tm-hrow.risk:hover { background: color-mix(in srgb, var(--err) 18%, transparent); }
+    .tm-hrow .x { opacity: 0; flex: none; }
+    .tm-hrow:hover .x, .tm-hrow:focus-within .x { opacity: 1; }
+    .tm-snip { padding-top: var(--sp-1); padding-bottom: var(--sp-1); }
+    .tm-snip .t { display: grid; }
+    .tm-snip .nm { font-family: var(--font-ui); color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+    .tm-snip .cm { color: var(--ink-3); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; }
+
+    /* ── 页签条 ── */
+    .tm-bar { display: flex; align-items: stretch; height: var(--h-tabs); border-bottom: 1px solid var(--line); background: var(--surface); flex: none; }
+    .tm-bar .tabs { flex: 1; min-width: 0; overflow-x: auto; border-bottom: 0; }
+    .tm-acts { display: flex; align-items: center; gap: 2px; padding: 0 var(--sp-2); border-left: 1px solid var(--line); flex: none; }
+    .tm-tchip { cursor: pointer; margin-left: var(--sp-1); white-space: nowrap; }
+    .tm-find { gap: var(--sp-1); flex: none; }
+    .tm-find .input-wrap { width: 260px; }
+    .tm-find .cnt { min-width: 64px; font-size: var(--fs-xs); color: var(--ink-3); }
+
+    /* ── 终端区（始终深底，只用 --term-*）── */
+    .tm-body { position: relative; flex: 1; min-height: 0; display: flex; background: var(--term-bg); }
+    .tm-panes { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+    .tm-panes[data-split='true'] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .tm-pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--term-bg); color: var(--term-fg); }
+    .tm-pane + .tm-pane { border-left: 1px solid var(--term-line); }
+    .tm-panes[data-split='true'] .tm-pane[data-focus='true'] { box-shadow: inset 0 2px 0 var(--accent); }
+    .tm-panes[data-split='true'] .tm-pane[data-focus='false'] .tm-screen { opacity: .78; }
+    .tm-phead { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-ctl-s); padding: 0 var(--sp-1) 0 var(--sp-3); border-bottom: 1px solid var(--term-line); font-size: var(--fs-xs); color: var(--term-dim); flex: none; }
+    .tm-phead .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tm-phead .icon-btn { color: var(--term-dim); }
+    .tm-phead .icon-btn:hover { color: var(--term-fg); background: color-mix(in srgb, var(--term-fg) 10%, transparent); }
+    .tm-banner { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-s); border-bottom: 1px solid var(--term-line); flex: none; }
+    .tm-banner.warn { color: var(--term-yellow); background: color-mix(in srgb, var(--term-yellow) 12%, var(--term-bg)); }
+    .tm-banner.err { color: var(--term-red); background: color-mix(in srgb, var(--term-red) 12%, var(--term-bg)); }
+    .tm-banner.info { color: var(--term-blue); background: color-mix(in srgb, var(--term-blue) 12%, var(--term-bg)); }
+    .tm-banner .mono { color: var(--term-dim); }
+    .tm-banner .btn { color: inherit; background: color-mix(in srgb, currentColor 10%, transparent); border-color: color-mix(in srgb, currentColor 40%, transparent); }
+    .tm-banner .btn:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+    .tm-screen { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-2) var(--sp-3); font-family: var(--font-mono); font-size: var(--fs-mono); line-height: var(--lh-mono); cursor: text; }
+    .tm-screen ::selection { background: color-mix(in srgb, var(--term-blue) 40%, transparent); }
+    .tm-ln { white-space: pre-wrap; word-break: break-all; min-height: var(--lh-mono); }
+    .c-g { color: var(--term-green); } .c-y { color: var(--term-yellow); } .c-r { color: var(--term-red); }
+    .c-b { color: var(--term-blue); } .c-c { color: var(--term-cyan); } .c-m { color: var(--term-magenta); }
+    .c-d { color: var(--term-dim); } .c-bold { font-weight: var(--fw-s); }
+    .tm-hit { background: var(--log-hit); color: inherit; border-radius: 2px; }
+    .tm-hit.cur { background: var(--log-hit-current); outline: 1px solid var(--term-yellow); }
+    .tm-inrow { display: flex; align-items: baseline; white-space: pre; }
+    .tm-input { flex: 1; min-width: 40px; height: var(--lh-mono); padding: 0; border: 0; outline: 0; background: transparent; color: var(--term-fg); font: inherit; caret-color: var(--term-green); }
+    .tm-input::placeholder { color: var(--term-dim); }
+    .tm-input[aria-disabled='true'] { cursor: not-allowed; color: var(--term-dim); }
+    .tm-drop { position: absolute; inset: var(--sp-3); z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2); border: 2px dashed var(--accent-line); border-radius: var(--r-l); background: color-mix(in srgb, var(--term-bg) 84%, transparent); color: var(--term-fg); pointer-events: none; font-size: var(--fs-l); }
+    .tm-drop.no { border-color: var(--err-line); color: var(--term-red); }
+    .tm-drop .mono { color: var(--term-dim); font-size: var(--fs-s); }
+
+    /* ── 检查器 · AI ── */
+    .ai-auth { position: sticky; top: 0; z-index: 1; display: grid; gap: var(--sp-1); padding-bottom: var(--sp-3); margin-bottom: var(--sp-3); border-bottom: 1px solid var(--line); background: var(--surface); }
+    .ai-auth .hint { margin: 0; }
+    .ai-log { display: flex; flex-direction: column; gap: var(--sp-3); }
+    .ai-msg { display: grid; gap: var(--sp-2); font-size: var(--fs-m); line-height: var(--lh-ui); color: var(--ink); }
+    .ai-msg.me { justify-self: end; max-width: 88%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-l); background: var(--accent-soft); }
+    .ai-msg .ctxs { font-size: var(--fs-xs); color: var(--ink-3); }
+    .ai-typing { color: var(--ink-3); font-size: var(--fs-s); }
+    .ai-quick { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+    .ai-quick .chip { cursor: pointer; }
+    .ai-cmd { border: 1px solid var(--line); border-radius: var(--r-m); overflow: hidden; background: var(--surface); }
+    .ai-cmd.risk { border-color: var(--err-line); }
+    .ai-cmd pre { margin: 0; padding: var(--sp-2) var(--sp-3); background: var(--term-bg); color: var(--term-fg); font-family: var(--font-mono); font-size: var(--fs-s); white-space: pre-wrap; word-break: break-all; }
+    .ai-cmd.risk pre { color: var(--term-red); }
+    .ai-cmd-head, .ai-cmd-foot { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); color: var(--ink-3); }
+    .ai-cmd-head .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ai-cmd-foot { flex-wrap: wrap; border-top: 1px solid var(--line); }
+    .ai-compose { display: grid; gap: var(--sp-2); width: 100%; }
+    .ai-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+    .ai-chips button.chip { cursor: pointer; }
+    .ai-chips .hint { margin: 0; }
+
+    @container app (max-width: 720px) {
+      .hide-narrow { display: none; }
+      .tm-panes[data-split='true'] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+      .tm-pane + .tm-pane { border-left: 0; border-top: 1px solid var(--term-line); }
+      .tm-find .input-wrap { width: auto; flex: 1; }
+      .tm-acts { padding: 0 var(--sp-1); }
+      .tm-screen { padding: var(--sp-2); }
+      .tm-tchip .t-long { display: none; }
+    }
+  }
+  </style>
+</head>
+<body>
+  <script src="shell.js"></script>
+  <script>
+  (() => {
+    const { icon, esc, $, $$, toast } = SLC;
+    /* ── 本地持久化 ── */
+    const LS = {
+      get(k, d) { try { const v = localStorage.getItem('slc2:term:' + k); return v == null ? d : JSON.parse(v); } catch (err) { return d; } },
+      set(k, v) { try { localStorage.setItem('slc2:term:' + k, JSON.stringify(v)); } catch (err) { /* 忽略配额错误 */ } },
+    };
+
+    /* ── 高风险命令识别：历史标红、执行前强制确认（与授权档位无关）── */
+    const riskOf = (c) => { const r = SLC.riskOf(c); return r ? r.reason : ''; };
+    const broken = (s = SLC.active()) => ['hold', 'err', 'connecting'].includes(s.state);
+    const whyBroken = (s = SLC.active()) => (s.state === 'hold' ? `连接中断，会话保留 ${s.hold}s，请先重连` : s.state === 'connecting' ? '正在重连，请稍候' : '连接已断开，请先重连');
+    const DOT = { ok: 'ok', warn: 'warn', hold: 'hold', err: 'err', connecting: 'info pulse' };
+
+    /* ── 演示数据 ── */
+    const CWD0 = { s1: '/app/logs', s2: '/home/app/logs', s3: '/var/lib/mysql' };
+    const SEED_HIST = {
+      s1: ['tail -n 20 app.log', 'df -h', 'grep -n "ERROR" app.log | tail -n 20', 'rm -rf /app/logs/archive/2026-10', 'free -m', 'systemctl restart app-api', 'ls -la', 'chmod -R 755 /app/bin', 'cd /app/logs'],
+      s2: ['free -m', 'top -b -n 1 | head -n 15', 'ping -c 3 10.0.3.21', 'sudo reboot', 'ls -la'],
+      s3: ['ls -la', 'du -sh /var/lib/mysql/*', 'mysql -e "show processlist"', 'kill -9 23817'],
+    };
+    const SEED_SNIPS = [
+      { name: '最近错误', cmd: 'grep -n "ERROR" app.log | tail -n 20' },
+      { name: '磁盘占用 Top10', cmd: 'du -sh * | sort -rh | head -n 10' },
+      { name: '端口监听', cmd: 'ss -lntp' },
+      { name: 'Java 进程', cmd: 'ps -ef | grep java | grep -v grep' },
+    ];
+
+    /* ── 每个会话独立的终端页签 / 分屏状态 ── */
+    let uid = 0;
+    const P = (s, cwd) => [[`${s.user}@${s.name}`, 'c-g c-bold'], [':', ''], [cwd, 'c-b c-bold'], [s.user === 'root' ? '# ' : '$ ', '']];
+    function newTab(s, title) {
+      const tb = { id: 'tb' + (++uid), title: title || s.name, cwd: CWD0[s.id] || '/root', lines: [], hi: -1, draft: '' };
+      tb.lines.push([[`Last login: Wed Nov 25 12:02:11 2026 from ${s.via === '直连' ? '192.168.127.1' : '10.0.0.5'}`, 'c-d']]);
+      if (s.via !== '直连') tb.lines.push([[`[${s.via}] 已跳转到 ${s.host}`, 'c-d']]);
+      return tb;
+    }
+    const terms = {};
+    function T(s = SLC.active()) {
+      if (!terms[s.id]) { const tb = newTab(s); terms[s.id] = { tabs: [tb], panes: [tb.id], focus: 0, split: false }; seed(s, tb); }
+      return terms[s.id];
+    }
+    function curTab() { const t = T(); return t.tabs.find((x) => x.id === t.panes[t.focus]) || null; }
+
+    /* ── 挂载壳层 ── */
+    const AUTH = [['suggest', '仅建议'], ['confirm', '确认后执行'], ['auto', '自动执行']];
+    let auth = LS.get('auth', 'confirm');
+    if (!AUTH.some(([v]) => v === auth)) auth = 'confirm';
+    SLC.mount({
+      mode: 'terminal', title: '终端', ctxTitle: '终端', ctxIcon: 'terminal',
+      ctxActions: `<button class='icon-btn s' data-act='tab-new' data-tip='新建终端' aria-label='新建终端'>${icon('plus', 's')}</button>`,
+      ctx: `<section class='ctx-section'><h3 class='tm-h3'>${icon('server', 'xs')}终端会话</h3><div class='tm-list' id='sess'></div></section>`
+        + `<section class='ctx-section'><h3 class='tm-h3'>${icon('history', 'xs')}命令历史<button class='icon-btn s act' data-act='hist-clear' data-tip='清空本会话历史' aria-label='清空历史'>${icon('trash', 'xs')}</button></h3>`
+        + `<div class='input-wrap tm-hfilter'>${icon('filter', 'xs')}<input id='hfilter' placeholder='筛选历史命令' aria-label='筛选历史命令'></div><div class='tm-list' id='hist'></div></section>`
+        + `<section class='ctx-section'><h3 class='tm-h3'>${icon('bookmark', 'xs')}常用片段<button class='icon-btn s act' data-act='snip-add' data-tip='新增片段' aria-label='新增片段'>${icon('plus', 'xs')}</button></h3><div class='tm-list' id='snips'></div></section>`,
+      stage: `<div class='tm-bar'><div class='tabs' role='tablist' id='tabs'></div><div class='tm-acts'>`
+        + `<button class='icon-btn' data-act='split' aria-pressed='false' data-tip='左右分屏' aria-label='左右分屏'>${icon('split', 's')}</button>`
+        + `<button class='icon-btn' data-act='find' data-tip='查找 (${SLC.MOD}F)' aria-label='查找'>${icon('search', 's')}</button>`
+        + `<button class='icon-btn' data-act='upload' data-tip='上传到当前目录' aria-label='上传到当前目录'>${icon('upload', 's')}</button>`
+        + `<button class='icon-btn' data-act='more' data-tip='更多' aria-label='更多'>${icon('more', 's')}</button>`
+        + `</div></div><div id='findbar'></div>`
+        + `<div class='tm-body' id='tbody'><div class='tm-panes' id='panes'></div><div id='drop'></div></div>`
+        + `<input type='file' id='filepick' multiple hidden>`,
+      inspector: `<div class='ai-auth'><span class='label'>执行授权</span><div class='seg block' data-seg id='auth'>${AUTH.map(([v, l]) => `<button data-value='${v}' aria-pressed='${v === auth}'>${l}</button>`).join('')}</div><p class='hint' id='auth-hint'></p></div><div class='ai-log' id='ai-log'></div>`,
+      inspectorTitle: 'AI 助手', inspectorIcon: 'sparkles', inspectorOpen: true,
+      inspectorActions: `<button class='icon-btn s' data-act='ai-clear' data-tip='清空对话' aria-label='清空对话'>${icon('trash', 's')}</button>`,
+      inspectorFoot: `<div class='ai-compose'><div class='ai-chips' id='ai-chips'></div><textarea class='textarea' id='ai-q' rows='2' placeholder='描述你想做的事，例如：磁盘为什么快满了'></textarea><div class='row'><span class='hint grow'>Enter 发送 · Shift+Enter 换行</span><button class='btn primary s' data-act='ai-send'>${icon('send', 's')}发送</button></div></div>`,
+      palette: [
+        { icon: 'plus', title: '新建终端', run: () => newTabAct() },
+        { icon: 'split', title: '左右分屏 / 取消分屏', run: () => toggleSplit() },
+        { icon: 'search', title: '在终端中查找', kbd: SLC.MOD + 'F', run: () => openFind() },
+        { icon: 'external', title: '弹出独立窗口', run: () => popout() },
+        { icon: 'trash', title: '清屏', kbd: 'Ctrl L', run: () => clearScreen() },
+      ],
+    });
+    /* ── 历史 / 片段 ── */
+    const hist = LS.get('hist', SEED_HIST);
+    let snips = LS.get('snips', SEED_SNIPS);
+    const histOf = (s = SLC.active()) => (hist[s.id] = hist[s.id] || []);
+    function pushHist(cmd, s = SLC.active()) { const h = histOf(s); const i = h.indexOf(cmd); if (i >= 0) h.splice(i, 1); h.unshift(cmd); h.length = Math.min(h.length, 50); LS.set('hist', hist); renderHist(); }
+
+    /* ── 预置命令输出 ── */
+    const L = (t, c = '') => [[t, c]];
+    const OUT = {
+      'df -h': () => [L('Filesystem      Size  Used Avail Use% Mounted on'), L('/dev/vda1        99G   87G  7.4G  93% /', 'c-r'), L('tmpfs           7.8G     0  7.8G   0% /dev/shm'), L('/dev/vdb1       493G  212G  256G  46% /data'), L('tmpfs           1.6G   12K  1.6G   1% /run/user/0')],
+      'free -m': () => [L('               total        used        free      shared  buff/cache   available'), L('Mem:           15884       11203         612         318        4068        4021'), L('Swap:           4095        1876        2219', 'c-y')],
+      'tail -n 20 app.log': () => {
+        const rows = [['INFO', 'c-c', 'o.s.web.servlet.DispatcherServlet - Completed initialization in 3 ms'], ['INFO', 'c-c', 'c.s.api.OrderController - GET /api/orders?page=1 200 38ms'], ['WARN', 'c-y', 'c.s.pool.HikariPool - Connection is not available, request timed out after 3000ms'], ['INFO', 'c-c', 'c.s.api.OrderController - POST /api/orders 201 112ms'], ['ERROR', 'c-r', 'c.s.svc.PayService - 调用支付网关失败: java.net.SocketTimeoutException: Read timed out'], ['ERROR', 'c-r', '    at c.s.svc.PayService.charge(PayService.java:142)'], ['INFO', 'c-c', 'c.s.job.SyncJob - 同步完成 1204 条，耗时 2.3s'], ['DEBUG', 'c-d', 'c.s.cache.RedisCache - hit ratio=0.94']];
+        return Array.from({ length: 20 }, (_, i) => { const r = rows[i % rows.length]; const sec = String(10 + i).padStart(2, '0'); return [[`2026-11-25 12:14:${sec}.${String(100 + i * 37).slice(-3)} `, 'c-d'], [r[0].padEnd(5) + ' ', r[1]], [r[2], r[0] === 'ERROR' ? 'c-r' : '']]; });
+      },
+      'ls -la': () => [L('total 1847364'), [['drwxr-xr-x  5 app  app        4096 Nov 25 12:00 ', ''], ['.', 'c-b c-bold']], [['drwxr-xr-x 12 app  app        4096 Nov 02 09:13 ', ''], ['..', 'c-b c-bold']], [['-rw-r--r--  1 app  app   734003200 Nov 25 12:14 ', ''], ['app.log', '']], [['-rw-r--r--  1 app  app  1073741824 Nov 24 23:59 ', ''], ['app.log.2026-11-24.gz', 'c-r']], [['-rw-r--r--  1 app  app           0 Nov 25 08:00 ', ''], ['access.log', '']], [['drwxr-xr-x  2 app  app        4096 Nov 20 03:00 ', ''], ['archive', 'c-b c-bold']], [['-rwxr-xr-x  1 app  app        2311 Oct 11 17:42 ', ''], ['rotate.sh', 'c-g c-bold']], [['lrwxrwxrwx  1 app  app          18 Oct 11 17:40 ', ''], ['current', 'c-c'], [' -> app.log', '']]],
+    };
+    OUT['ll'] = OUT['ls -la'];
+    function exec(s, tb, cmd) {
+      const c = cmd.trim();
+      if (!c) return [];
+      if (OUT[c]) return OUT[c]();
+      const [bin, ...args] = c.split(/\s+/);
+      if (bin === 'pwd') return [L(tb.cwd)];
+      if (bin === 'whoami') return [L(s.user)];
+      if (bin === 'hostname') return [L(s.name)];
+      if (bin === 'echo') return [L(args.join(' ').replace(/^["']|["']$/g, ''))];
+      if (bin === 'date') return [L('Wed Nov 25 12:16:42 CST 2026')];
+      if (bin === 'uptime') return [L(' 12:16:42 up 41 days,  3:07,  2 users,  load average: 2.31, 1.98, 1.72')];
+      if (bin === 'cd') { const p = args[0] || '/root'; tb.cwd = p.startsWith('/') ? p : p === '..' ? (tb.cwd.replace(/\/[^/]+$/, '') || '/') : (tb.cwd === '/' ? '' : tb.cwd) + '/' + p; return []; }
+      if (bin === 'clear') { tb.lines = []; return null; }
+      if (riskOf(c)) return [L('（原型演示：已模拟执行，未产生实际影响）', 'c-y')];
+      if (/^(grep|tail|head|cat|du|ss|ps|top|ping|mysql)/.test(bin)) return [L(`（原型演示：${bin} 输出省略）`, 'c-d')];
+      return [L(`-bash: ${bin}: command not found`, 'c-r')];
+    }
+    function runIn(tb, cmd, s = SLC.active()) {
+      tb.lines.push([...P(s, tb.cwd), [cmd, '']]);
+      const out = exec(s, tb, cmd);
+      if (out) tb.lines.push(...out);
+      if (cmd.trim()) pushHist(cmd.trim(), s);
+      tb.hi = -1; tb.draft = '';
+    }
+    function seed(s, tb) {
+      if (s.id === 's1') { runIn(tb, 'df -h', s); runIn(tb, 'tail -n 20 app.log', s); }
+      else if (s.id === 's2') runIn(tb, 'free -m', s);
+      else runIn(tb, 'ls -la', s);
+    }
+
+    /* ── 渲染：上下文面板 ── */
+    function renderSess() {
+      $('#sess').innerHTML = SLC.sessions.map((s) => {
+        const meta = { ok: `${s.latency}ms`, warn: `延迟 ${s.latency}ms`, hold: `保留 ${s.hold}s`, err: '已断开', connecting: '连接中…' }[s.state];
+        const n = terms[s.id] ? terms[s.id].tabs.length : 0;
+        return `<button class='list-item tm-sess' data-act='sess' data-id='${s.id}' aria-current='${s.id === SLC.active().id}'><span class='dot ${DOT[s.state]}'></span><span class='tm-sname'><span>${esc(s.name)}</span><span class='mono faint'>${esc(s.host)}${n ? ` · ${n} 个终端` : ''}</span></span><span class='meta num ${{ warn: 'warn', hold: 'warn', err: 'err' }[s.state] || ''}'>${esc(meta)}</span></button>`;
+      }).join('');
+    }
+    function renderHist() {
+      const q = ($('#hfilter').value || '').trim().toLowerCase();
+      const h = histOf().filter((c) => !q || c.toLowerCase().includes(q));
+      $('#hist').innerHTML = h.length ? h.map((c) => { const r = riskOf(c); return `<div class='tm-hrow${r ? ' risk' : ''}' data-act='hist-fill' data-cmd='${esc(c)}' title='${r ? `高风险：${r} · ` : ''}点击回填到输入行'>${r ? icon('alert', 'xs') : ''}<span class='t'>${esc(c)}</span><button class='icon-btn s x' data-act='hist-del' data-cmd='${esc(c)}' aria-label='移除这条历史'>${icon('x', 'xs')}</button></div>`; }).join('')
+        : `<div class='tm-empty-s'>${q ? '没有匹配的历史命令' : '本会话还没有命令历史'}</div>`;
+    }
+    function renderSnips() {
+      $('#snips').innerHTML = snips.length ? snips.map((sn, i) => `<div class='tm-hrow tm-snip' data-act='snip-ins' data-i='${i}' title='点击插入到输入行'><span class='t'><span class='nm'>${esc(sn.name)}</span><span class='cm'>${esc(sn.cmd)}</span></span><button class='icon-btn s x' data-act='snip-del' data-i='${i}' aria-label='移除片段'>${icon('x', 'xs')}</button></div>`).join('')
+        : `<div class='tm-empty-s'>还没有片段，点右上角 + 新增</div>`;
+    }
+
+    /* ── 渲染：页签 / 终端 ── */
+    const segHtml = (seg) => seg.map(([t, c]) => `<span class='${c}'>${esc(t)}</span>`).join('');
+    function stateChip(s) {
+      if (s.state === 'hold') return `<span class='chip warn tm-tchip' data-act='reconnect' title='点击立即重连'>${icon('clock', 'xs')}<span class='t-long'>会话保留 </span><span class='num'>${s.hold}s</span> · 重连</span>`;
+      if (s.state === 'err') return `<span class='chip err tm-tchip' data-act='reconnect'>${icon('plug', 'xs')}已断开 · 重连</span>`;
+      if (s.state === 'connecting') return `<span class='chip info tm-tchip'>${icon('loader', 'xs spin')}连接中</span>`;
+      return '';
+    }
+    function renderTabs() {
+      const s = SLC.active(); const t = T();
+      $('#tabs').innerHTML = t.tabs.map((tb) => { const pi = t.panes.indexOf(tb.id); return `<div class='tab' role='tab' data-act='tab' data-id='${tb.id}' aria-selected='${pi === t.focus}'><span class='dot ${DOT[s.state]}'></span><span class='label'>${esc(tb.title)}</span>${t.split && pi >= 0 ? `<span class='badge muted'>${pi ? '右' : '左'}</span>` : ''}${stateChip(s)}<button class='close' data-act='tab-close' data-id='${tb.id}' aria-label='关闭终端'>${icon('x', 'xs')}</button></div>`; }).join('')
+        + `<button class='tab-add' data-act='tab-new' aria-label='新建终端'>${icon('plus', 's')}</button>`;
+      const sp = $(`[data-act='split']`); sp.setAttribute('aria-pressed', String(t.split));
+    }
+    function bannerHtml(s) {
+      if (s.state === 'hold') return `<div class='tm-banner warn'>${icon('clock', 's')}<b>会话保留 <span class='num'>${s.hold}s</span></b><span class='mono'>${esc(s.user)}@${esc(s.host)}:${s.port} · via ${esc(s.via)}</span><span class='grow'>SSH 通道意外断开，倒计时内重连可恢复当前 shell。</span><button class='btn s' data-act='reconnect'>${icon('refresh', 's')}重连</button></div>`;
+      if (s.state === 'err') return `<div class='tm-banner err'>${icon('plug', 's')}<b>已断开</b><span class='mono'>${esc(s.user)}@${esc(s.host)}:${s.port}</span><span class='grow'>会话保留已超时，重连后会新开一个 shell。</span><button class='btn s' data-act='reconnect'>${icon('refresh', 's')}重连</button><button class='btn s' data-act='cred'>${icon('key', 's')}编辑凭证</button></div>`;
+      if (s.state === 'connecting') return `<div class='tm-banner info'>${icon('loader', 's spin')}<b>正在重连…</b><span class='mono'>${esc(s.host)}</span></div>`;
+      return '';
+    }
+    function paneHtml(tb, i, t, s) {
+      const dis = broken(s);
+      return `<section class='tm-pane' data-pane='${i}' data-focus='${i === t.focus}'>`
+        + (t.split ? `<div class='tm-phead'>${icon('terminal', 'xs')}<span class='mono grow'>${esc(tb.title)} · ${esc(tb.cwd)}</span><button class='icon-btn s' data-act='pane-close' data-pane='${i}' aria-label='关闭此分屏'>${icon('x', 'xs')}</button></div>` : '')
+        + bannerHtml(s)
+        + `<div class='tm-screen' data-screen='${i}'>${tb.lines.map((ln) => `<div class='tm-ln'>${segHtml(ln)}</div>`).join('')}`
+        + `<div class='tm-inrow'>${segHtml(P(s, tb.cwd))}<input class='tm-input' data-in='${i}' spellcheck='false' autocomplete='off' aria-label='命令输入'${dis ? ` aria-disabled='true' readonly data-reason='${esc(whyBroken(s))}' placeholder='${esc(whyBroken(s))}'` : ''} value='${esc(tb.draft)}'></div></div></section>`;
+    }
+    function renderPanes(focusInput) {
+      const s = SLC.active(); const t = T();
+      const box = $('#panes'); box.dataset.split = String(t.split);
+      const tabsShown = t.panes.map((id) => t.tabs.find((x) => x.id === id)).filter(Boolean);
+      if (!tabsShown.length) { box.innerHTML = `<div class='empty'><div class='glyph'>${icon('terminal')}</div><h2>没有打开的终端</h2><p>为 ${esc(s.name)} 新建一个终端开始操作。</p><button class='btn primary' data-act='tab-new'>${icon('plus', 's')}新建终端</button></div>`; return; }
+      box.innerHTML = tabsShown.map((tb, i) => paneHtml(tb, i, t, s)).join('');
+      $$('.tm-screen', box).forEach((el) => { el.scrollTop = el.scrollHeight; });
+      if (find.open) applyFind(false);
+      if (focusInput) { const inp = $(`[data-in='${t.focus}']`, box); if (inp) inp.focus(); }
+    }
+    function renderAll(focusInput) { renderSess(); renderHist(); renderTabs(); renderPanes(focusInput); renderChips(); }
+    /* ── 页内查找 ── */
+    const find = { open: false, q: '', idx: 0, n: 0 };
+    function openFind() {
+      find.open = true;
+      $('#findbar').innerHTML = `<div class='toolbar tm-find'><div class='input-wrap'>${icon('search', 'xs')}<input id='fq' placeholder='在当前终端中查找' aria-label='查找' value='${esc(find.q)}'></div><span class='cnt num' id='fcnt'></span>`
+        + `<button class='icon-btn s' data-act='find-prev' aria-label='上一个 (Shift+Enter)' data-tip='上一个'>${icon('arrowUp', 's')}</button><button class='icon-btn s' data-act='find-next' aria-label='下一个 (Enter)' data-tip='下一个'>${icon('arrowDown', 's')}</button><span class='grow'></span><button class='icon-btn s' data-act='find-close' aria-label='关闭查找'>${icon('x', 's')}</button></div>`;
+      const q = $('#fq'); q.focus(); q.select(); applyFind(true);
+    }
+    function closeFind() { find.open = false; $('#findbar').innerHTML = ''; renderPanes(true); }
+    function applyFind(reset) {
+      const t = T(); const scr = $(`[data-screen='${t.focus}']`);
+      if (!scr) return;
+      const tb = curTab();
+      $$('.tm-ln', scr).forEach((el, li) => { el.innerHTML = segHtml(tb.lines[li] || []); });
+      const q = find.q; const lq = q.toLowerCase();
+      let n = 0;
+      if (q) {
+        $$('.tm-ln > span', scr).forEach((sp) => {
+          const txt = sp.textContent; const low = txt.toLowerCase();
+          if (!low.includes(lq)) return;
+          let out = ''; let p = 0; let k;
+          while ((k = low.indexOf(lq, p)) >= 0) { out += esc(txt.slice(p, k)) + `<mark class='tm-hit' data-h='${n++}'>${esc(txt.slice(k, k + q.length))}</mark>`; p = k + q.length; }
+          sp.innerHTML = out + esc(txt.slice(p));
+        });
+      }
+      find.n = n;
+      if (reset) find.idx = n ? n - 1 : 0;
+      if (find.idx >= n) find.idx = n ? n - 1 : 0;
+      const cur = $(`[data-h='${find.idx}']`, scr);
+      if (cur) { cur.classList.add('cur'); cur.scrollIntoView({ block: 'nearest' }); }
+      const c = $('#fcnt'); if (c) c.textContent = !q ? '' : n ? `${find.idx + 1} / ${n}` : '无结果';
+    }
+    function stepFind(d) { if (!find.n) { toast(find.q ? '没有匹配项' : '先输入要查找的内容', 'info'); return; } find.idx = (find.idx + d + find.n) % find.n; applyFind(false); }
+
+    /* ── 终端动作 ── */
+    function newTabAct() { const s = SLC.active(); const t = T(); const tb = newTab(s, `${s.name} (${t.tabs.length + 1})`); t.tabs.push(tb); t.panes[t.focus] = tb.id; renderAll(true); }
+    function closeTab(id) {
+      const t = T(); const i = t.tabs.findIndex((x) => x.id === id); if (i < 0) return;
+      t.tabs.splice(i, 1);
+      t.panes = t.panes.map((p) => (p === id ? (t.tabs.find((x) => !t.panes.includes(x.id)) || {}).id : p)).filter(Boolean);
+      if (t.panes.length < 2) t.split = false;
+      if (!t.panes.length && t.tabs.length) t.panes = [t.tabs[0].id];
+      t.focus = Math.min(t.focus, Math.max(0, t.panes.length - 1));
+      renderAll(true);
+    }
+    function toggleSplit() {
+      const s = SLC.active(); const t = T();
+      if (t.split) { t.panes = [t.panes[t.focus]]; t.focus = 0; t.split = false; renderAll(true); return; }
+      if (!t.tabs.length) { toast('先新建一个终端', 'info'); return; }
+      let other = t.tabs.find((x) => !t.panes.includes(x.id));
+      if (!other) { other = newTab(s, `${s.name} (${t.tabs.length + 1})`); t.tabs.push(other); }
+      t.panes = [t.panes[0] || t.tabs[0].id, other.id]; t.split = true; t.focus = 1; renderAll(true);
+    }
+    function clearScreen() { const tb = curTab(); if (!tb) return; tb.lines = []; renderPanes(true); }
+    function popout() {
+      const tb = curTab(); if (!tb) { toast('没有可弹出的终端', 'info'); return; }
+      toast(`已在独立窗口打开「${tb.title}」`, 'ok', { action: { label: '收回', run: () => toast('已收回到主窗口', 'info') } });
+    }
+    function insertCmd(cmd, replace) {
+      const s = SLC.active(); if (broken(s)) { toast(whyBroken(s), 'warn'); return false; }
+      const tb = curTab(); if (!tb) { toast('没有打开的终端', 'info'); return false; }
+      const inp = $(`[data-in='${T().focus}']`);
+      const cur = inp ? inp.value : tb.draft;
+      tb.draft = replace || !cur ? cmd : (cur.endsWith(' ') ? cur : cur + ' ') + cmd;
+      if (inp) { inp.value = tb.draft; inp.focus(); inp.setSelectionRange(tb.draft.length, tb.draft.length); }
+      return true;
+    }
+    /* 统一执行入口：断线拦截；高风险命令无论授权档位都走 SLC.confirm 并显示原文 */
+    /* 执行目标由调用方显式传入（opts.s 会话、opts.tb 终端），确认、执行、输出全程使用同一对象；未传时才取当前活动窗格 */
+    async function runGuarded(cmd, opts = {}) {
+      const s = opts.s || SLC.active(); const tb = opts.tb || curTab();
+      if (broken(s)) { toast(whyBroken(s), 'warn'); return false; }
+      if (!tb) { toast('没有打开的终端', 'info'); return false; }
+      const where = `<b class='mono'>${esc(s.name)}</b> · ${esc(tb.title)} 的 <span class='mono'>${esc(tb.cwd)}</span>`;
+      const r = riskOf(cmd);
+      if (r) {
+        const ok = await SLC.confirm({ title: `执行高风险命令（${r}）？`, danger: true, okText: '仍然执行', body: `<p>将在 ${where} 下执行${opts.fromAi ? '（AI 建议）' : ''}，此操作可能无法撤销：</p>`, target: cmd });
+        if (!ok) { toast('已取消执行', 'info'); return false; }
+      } else if (opts.fromAi && auth === 'confirm') {
+        const ok = await SLC.confirm({ title: '执行 AI 建议的命令？', okText: '执行', body: `<p>将在 ${where} 下执行：</p>`, target: cmd });
+        if (!ok) return false;
+      }
+      /* 确认期间会话可能断开、终端可能被关闭：执行前复核目标仍然有效 */
+      if (broken(s)) { toast(`未执行：${whyBroken(s)}`, 'warn'); return false; }
+      if (!terms[s.id] || !terms[s.id].tabs.includes(tb)) { toast(`未执行：终端「${tb.title}」已关闭`, 'warn'); return false; }
+      runIn(tb, cmd, s);
+      if (s.id === SLC.active().id) { const t = T(s); const pi = t.panes.indexOf(tb.id); if (pi >= 0) t.focus = pi; renderAll(true); }
+      return true;
+    }
+
+    /* ── 拖拽上传：计数 + dragover 心跳兜底，松手 / 离开窗口 / Esc / 失焦都会收起 ── */
+    let dragDepth = 0; let dragTimer = 0;
+    const hasFiles = (ev) => !!ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes('Files');
+    function showDrop(on) {
+      const box = $('#drop'); if (!box) return;
+      if (!on) { dragDepth = 0; clearTimeout(dragTimer); box.innerHTML = ''; return; }
+      if (box.firstChild) return;
+      const s = SLC.active(); const tb = curTab(); const ok = !broken(s) && tb;
+      box.innerHTML = `<div class='tm-drop${ok ? '' : ' no'}'>${icon(ok ? 'upload' : 'alert')}<b>${ok ? '松手上传到当前目录' : '当前不能上传'}</b><span class='mono'>${esc(ok ? `${s.name}:${tb.cwd}` : (tb ? whyBroken(s) : '没有打开的终端'))}</span></div>`;
+    }
+    document.addEventListener('dragenter', (ev) => { if (!hasFiles(ev)) return; ev.preventDefault(); dragDepth += 1; showDrop(true); });
+    document.addEventListener('dragover', (ev) => {
+      if (!hasFiles(ev)) return; ev.preventDefault();
+      ev.dataTransfer.dropEffect = broken() ? 'none' : 'copy';
+      showDrop(true); clearTimeout(dragTimer); dragTimer = setTimeout(() => showDrop(false), 500);
+    });
+    document.addEventListener('dragleave', (ev) => { if (!hasFiles(ev)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) showDrop(false); });
+    document.addEventListener('drop', (ev) => {
+      if (!hasFiles(ev)) return; ev.preventDefault(); showDrop(false);
+      const files = Array.from(ev.dataTransfer.files || []).map((x) => ({ name: x.name, size: x.size || 1024 }));
+      if (files.length) uploadFiles(files);
+    });
+    document.addEventListener('dragend', () => showDrop(false));
+    window.addEventListener('blur', () => showDrop(false));
+    function uploadFiles(files) {
+      const s = SLC.active(); const tb = curTab();
+      if (broken(s)) { toast(whyBroken(s), 'warn'); return; }
+      if (!tb) { toast('没有打开的终端', 'info'); return; }
+      const dir = tb.cwd;
+      const total = files.reduce((a, f) => a + f.size, 0);
+      const title = files.length === 1 ? `上传 ${files[0].name}` : `上传 ${files.length} 个文件`;
+      const task = SLC.addTask({ kind: 'upload', title, session: s.name, progress: 0, rate: files.length > 1 ? 9 : 18, sub: `→ ${dir} · ${(total / 1024).toFixed(1)} KB`, doneSub: `已上传到 ${dir}`, running: true, href: `files.html?path=${encodeURIComponent(dir)}`, onStop: () => toast('已停止上传，未写入的文件已清理', 'info') });
+      task.meta = { tb, dir, files };
+      toast(`${title} → ${dir}`, 'info', { action: { label: '查看任务', run: () => SLC.toggleDock() } });
+    }
+    document.addEventListener('slc:task-done', (e) => {
+      const t = e.detail; if (!t || !t.meta || !t.meta.tb) return;
+      t.meta.tb.lines.push(L(`[上传完成] ${t.meta.files.map((f) => f.name).join(', ')} → ${t.meta.dir}`, 'c-g'));
+      renderPanes(false);
+    });
+
+    /* ── AI 检查器 ── */
+    const AUTH_HINT = { suggest: 'AI 只给出命令，不会执行；可复制或插入到输入行。', confirm: '执行 AI 命令前逐条确认。', auto: 'AI 命令直接执行；高风险命令仍需确认。' };
+    const chips = { screen: true, sel: true }; let selText = '';
+    const msgs = [{ me: false, html: `<p>我能看到当前终端画面，帮你排查问题或写命令。</p>`, quick: true }];
+    function renderChips() {
+      const c = $('#ai-chips'); if (!c) return;
+      const tb = curTab();
+      const parts = [];
+      if (chips.screen && tb) parts.push(`<span class='chip accent'>${icon('terminal', 'xs')}终端画面 · <span class='num'>${tb.lines.length}</span> 行<button class='x' data-act='chip-x' data-k='screen' aria-label='移除终端画面'>${icon('x', 'xs')}</button></span>`);
+      if (chips.sel && selText) parts.push(`<span class='chip accent' title='${esc(selText)}'>${icon('list', 'xs')}选中内容 · <span class='num'>${selText.length}</span> 字<button class='x' data-act='chip-x' data-k='sel' aria-label='移除选中内容'>${icon('x', 'xs')}</button></span>`);
+      if (!chips.screen) parts.push(`<button class='chip' data-act='chip-add' data-k='screen'>${icon('plus', 'xs')}终端画面</button>`);
+      if (!chips.sel && selText) parts.push(`<button class='chip' data-act='chip-add' data-k='sel'>${icon('plus', 'xs')}选中内容</button>`);
+      if (!parts.length) parts.push(`<span class='hint'>未附带上下文；在终端中选中文字可附带</span>`);
+      c.innerHTML = parts.join('');
+    }
+    function cmdCard(cmd, why) {
+      const r = riskOf(cmd);
+      const runDis = auth === 'suggest' ? ` aria-disabled='true' data-reason='当前为「仅建议」档位，AI 命令不会执行；可插入后自己回车'` : '';
+      return `<div class='ai-cmd${r ? ' risk' : ''}' data-cmd='${esc(cmd)}'><div class='ai-cmd-head'>${icon(r ? 'alert' : 'terminal', 'xs')}<span class='grow'>${esc(why)}</span>${r ? `<span class='chip err'>高风险 · ${esc(r)}</span>` : ''}</div><pre>${esc(cmd)}</pre>`
+        + `<div class='ai-cmd-foot'><button class='btn ghost s' data-act='ai-copy'>${icon('copy', 's')}复制</button><button class='btn ghost s' data-act='ai-insert'>${icon('arrowDown', 's')}插入</button><span class='grow'></span><button class='btn s ${r ? 'danger' : 'primary'}' data-act='ai-run'${runDis}>${icon('play', 's')}执行</button></div></div>`;
+    }
+    function answer(q) {
+      if (/磁盘|空间|df|满/.test(q)) return { text: '根分区 <b>/</b> 使用率 93%。先看大文件分布，再决定是否清理旧归档：', cmds: [['du -sh * | sort -rh | head -n 10', '查看当前目录占用 Top10'], ['rm -rf /app/logs/archive/2026-10', '移除上月归档（不可恢复）']] };
+      if (/内存|swap|free/i.test(q)) return { text: 'Swap 已用 1876MB，说明内存有压力。可以先看占用最高的进程：', cmds: [['free -m', '查看内存'], ['ps aux --sort=-%mem | head -n 10', '内存占用 Top10']] };
+      if (/错误|异常|error|日志|超时/i.test(q)) return { text: '最近日志里有 <b>SocketTimeoutException</b>（支付网关读超时）和连接池超时，二者可能相关：', cmds: [['tail -n 20 app.log', '查看最近 20 行'], ['grep -n "ERROR" app.log | tail -n 20', '只看 ERROR'], ['systemctl restart app-api', '重启服务（会中断请求）']] };
+      return { text: '先看一下当前目录的情况：', cmds: [['ls -la', '列出当前目录'], ['df -h', '查看磁盘']] };
+    }
+    function renderAi() {
+      const log = $('#ai-log'); if (!log) return;
+      log.innerHTML = msgs.map((m) => {
+        if (m.me) return `<div class='ai-msg me'>${esc(m.text)}${m.ctx ? `<div class='ctxs'>附带：${esc(m.ctx)}</div>` : ''}</div>`;
+        if (m.typing) return `<div class='ai-typing'>${icon('loader', 'xs spin')} 正在分析…</div>`;
+        return `<div class='ai-msg'>${m.html}${(m.cmds || []).map(([c, w]) => cmdCard(c, w)).join('')}${m.quick ? `<div class='ai-quick'>${['磁盘为什么快满了', '最近有什么错误', '内存够不够'].map((x) => `<button class='chip' data-act='ai-quick' data-q='${x}'>${x}</button>`).join('')}</div>` : ''}</div>`;
+      }).join('');
+      const h = $('#auth-hint'); if (h) h.textContent = AUTH_HINT[auth];
+      const body = log.closest('.insp-body'); if (body) body.scrollTop = body.scrollHeight;
+    }
+    function ask(q) {
+      q = (q || '').trim(); if (!q) { toast('先输入问题', 'info'); return; }
+      const ctxs = [chips.screen && curTab() ? '终端画面' : '', chips.sel && selText ? '选中内容' : ''].filter(Boolean).join('、');
+      msgs.push({ me: true, text: q, ctx: ctxs }); msgs.push({ typing: true }); renderAi();
+      $('#ai-q').value = '';
+      setTimeout(() => {
+        msgs.pop(); const a = answer(q + ' ' + (chips.sel ? selText : ''));
+        msgs.push({ html: `<p>${a.text}</p>`, cmds: a.cmds }); renderAi();
+      }, 700);
+    }
+    async function aiRun(cmd) {
+      if (auth === 'suggest') { toast('当前为「仅建议」档位，AI 命令不会执行', 'info'); return; }
+      const ok = await runGuarded(cmd, { fromAi: true });
+      if (ok) { msgs.push({ html: `<p>已执行 <span class='mono'>${esc(cmd)}</span>，输出已在终端中显示${chips.screen ? '，我会结合新画面继续分析' : ''}。</p>` }); renderAi(); }
+    }
+    /* ── 事件委托 ── */
+    let pendingReconnect = '';
+    function reconnect() {
+      const s = SLC.active();
+      if (s.state === 'connecting') return;
+      pendingReconnect = s.id;
+      SLC.reconnect(s);
+      renderAll(false);
+    }
+    async function addSnip() {
+      const tb = curTab(); const inp = tb ? $(`[data-in='${T().focus}']`) : null;
+      const d = SLC.drawer({ title: '新增常用片段', icon: 'bookmark',
+        html: `<div class='field'><label>名称</label><input class='input' id='sn-name' placeholder='例如：最近错误'></div><div class='field'><label>命令</label><textarea class='textarea mono' id='sn-cmd' rows='3' placeholder='grep -n "ERROR" app.log'>${esc(inp ? inp.value : '')}</textarea></div><p class='hint'>保存在本机，所有会话共用。</p>`,
+        foot: `<span class='grow'></span><button class='btn ghost' data-close>取消</button><button class='btn primary' data-act='save'>保存</button>`,
+        onAction: (act, api) => {
+          if (act !== 'save') return;
+          const cmd = $('#sn-cmd', api.el).value.trim(); const name = $('#sn-name', api.el).value.trim() || cmd.slice(0, 24);
+          if (!cmd) { toast('命令不能为空', 'warn'); return; }
+          snips.unshift({ name, cmd }); LS.set('snips', snips); renderSnips(); api.close(); toast('已新增片段「' + name + '」', 'ok');
+        } });
+      setTimeout(() => { const n = $('#sn-name', d.el); if (n) n.focus(); }, 0);
+    }
+    function moreMenu(anchor) {
+      const s = SLC.active(); const tb = curTab(); const dis = broken(s);
+      SLC.menu(anchor, [
+        { icon: 'plus', label: '新建终端', run: newTabAct },
+        { icon: 'split', label: T().split ? '取消分屏' : '左右分屏', run: toggleSplit },
+        { icon: 'external', label: '弹出独立窗口', run: popout, disabled: !tb, reason: '没有打开的终端' },
+        '-',
+        { icon: 'search', label: '查找', kbd: SLC.MOD + 'F', run: openFind },
+        { icon: 'trash', label: '清屏', kbd: 'Ctrl L', run: clearScreen, disabled: !tb, reason: '没有打开的终端' },
+        { icon: 'copy', label: '复制全部输出', run: () => SLC.copy(tb.lines.map((l) => l.map((x) => x[0]).join('')).join('\n'), '已复制终端输出'), disabled: !tb, reason: '没有打开的终端' },
+        '-',
+        { icon: 'upload', label: '上传到当前目录', run: () => $('#filepick').click(), disabled: dis || !tb, reason: tb ? whyBroken(s) : '没有打开的终端' },
+        { icon: 'folder', label: '在文件模式打开当前目录', run: () => { location.href = `files.html?path=${encodeURIComponent(tb.cwd)}`; }, disabled: !tb, reason: '没有打开的终端' },
+        { icon: 'refresh', label: '重新连接', run: reconnect },
+      ], { align: 'end' });
+    }
+    document.addEventListener('click', async (e) => {
+      const el = e.target.closest('[data-act]');
+      if (!el || el.dataset.act.startsWith('shell-')) return;
+      if (el.getAttribute('aria-disabled') === 'true') return;
+      const act = el.dataset.act; const t = T();
+      switch (act) {
+        case 'sess': if (el.dataset.id !== SLC.active().id) SLC.switchSession(el.dataset.id); break;
+        case 'tab': {
+          if (e.target.closest('.close, .tm-tchip')) break;
+          const id = el.dataset.id; const pi = t.panes.indexOf(id);
+          if (pi >= 0) t.focus = pi; else t.panes[t.focus] = id;
+          renderAll(true); break;
+        }
+        case 'tab-close': e.stopPropagation(); closeTab(el.dataset.id); break;
+        case 'tab-new': newTabAct(); break;
+        case 'pane-close': { const i = +el.dataset.pane; t.panes.splice(i, 1); t.split = false; t.focus = 0; renderAll(true); break; }
+        case 'split': toggleSplit(); break;
+        case 'find': openFind(); break;
+        case 'find-prev': stepFind(-1); break;
+        case 'find-next': stepFind(1); break;
+        case 'find-close': closeFind(); break;
+        case 'upload': if (broken()) toast(whyBroken(), 'warn'); else if (!curTab()) toast('没有打开的终端', 'info'); else $('#filepick').click(); break;
+        case 'more': moreMenu(el); break;
+        case 'reconnect': e.stopPropagation(); reconnect(); break;
+        case 'cred': SLC.credDrawer(SLC.active()); break;
+        case 'hist-fill': if (!e.target.closest('.x')) insertCmd(el.dataset.cmd, true); break;
+        case 'hist-del': { e.stopPropagation(); const h = histOf(); h.splice(h.indexOf(el.dataset.cmd), 1); LS.set('hist', hist); renderHist(); break; }
+        case 'hist-clear': {
+          if (!histOf().length) { toast('没有可清空的历史', 'info'); break; }
+          if (await SLC.confirm({ title: `清空 ${SLC.active().name} 的命令历史？`, danger: true, okText: '清空', target: `${histOf().length} 条命令` })) { hist[SLC.active().id] = []; LS.set('hist', hist); renderHist(); toast('已清空', 'ok'); }
+          break;
+        }
+        case 'snip-ins': if (!e.target.closest('.x')) insertCmd(snips[+el.dataset.i].cmd, false); break;
+        case 'snip-del': {
+          e.stopPropagation(); const i = +el.dataset.i; const sn = snips[i];
+          snips.splice(i, 1); LS.set('snips', snips); renderSnips();
+          toast(`已移除片段「${sn.name}」`, 'info', { action: { label: '撤销', run: () => { snips.splice(i, 0, sn); LS.set('snips', snips); renderSnips(); } } });
+          break;
+        }
+        case 'snip-add': addSnip(); break;
+        case 'chip-x': chips[el.dataset.k] = false; renderChips(); break;
+        case 'chip-add': chips[el.dataset.k] = true; renderChips(); break;
+        case 'ai-send': ask($('#ai-q').value); break;
+        case 'ai-quick': ask(el.dataset.q); break;
+        case 'ai-clear': msgs.splice(1); renderAi(); break;
+        case 'ai-copy': SLC.copy(el.closest('[data-cmd]').dataset.cmd, '已复制命令'); break;
+        case 'ai-insert': if (insertCmd(el.closest('[data-cmd]').dataset.cmd, true)) toast('已插入到输入行，回车执行', 'info'); break;
+        case 'ai-run': aiRun(el.closest('[data-cmd]').dataset.cmd); break;
+        default: break;
+      }
+    });
+    /* 点终端区任意处聚焦当前分屏输入（不打断选择） */
+    $('#panes').addEventListener('mousedown', (e) => {
+      const pane = e.target.closest('.tm-pane'); if (!pane) return;
+      const i = +pane.dataset.pane; const t = T();
+      if (t.focus !== i) { t.focus = i; $$('.tm-pane').forEach((p) => { p.dataset.focus = String(+p.dataset.pane === i); }); renderTabs(); renderChips(); }
+    });
+    /* 键盘（Tab）进入某个分屏的输入框时同步活动窗格，活动窗格不依赖鼠标状态 */
+    $('#panes').addEventListener('focusin', (e) => {
+      const inp = e.target.closest('.tm-input'); if (!inp) return;
+      const i = +inp.dataset.in; const t = T();
+      if (t.focus === i) return;
+      t.focus = i; $$('.tm-pane').forEach((p) => { p.dataset.focus = String(+p.dataset.pane === i); }); renderTabs(); renderChips();
+    });
+    $('#panes').addEventListener('mouseup', (e) => {
+      const sel = String(window.getSelection() || '').trim();
+      if (sel && e.target.closest('.tm-screen')) { selText = sel; chips.sel = true; renderChips(); return; }
+      if (!sel) { const inp = $(`[data-in='${T().focus}']`); if (inp && !e.target.closest('button, input')) inp.focus(); }
+    });
+    $('#panes').addEventListener('input', (e) => { const inp = e.target.closest('.tm-input'); if (!inp) return; const t = T(); const tb = t.tabs.find((x) => x.id === t.panes[+inp.dataset.in]); if (tb) tb.draft = inp.value; });
+    $('#panes').addEventListener('keydown', async (e) => {
+      const inp = e.target.closest('.tm-input'); if (!inp) return;
+      /* 输入法组合中（拼音选词的回车、方向键）交给输入法处理，不提交、不翻历史 */
+      if (e.isComposing || e.keyCode === 229) return;
+      /* 目标取自触发事件的输入框所在窗格，并一路传给确认与执行 */
+      const s = SLC.active(); const t = T(s); const tb = t.tabs.find((x) => x.id === t.panes[+inp.dataset.in]); if (!tb) return;
+      if (inp.getAttribute('aria-disabled') === 'true') { if (e.key.length === 1 || e.key === 'Enter') { e.preventDefault(); toast(whyBroken(s), 'warn'); } return; }
+      const h = histOf(s);
+      if (e.key === 'Enter') { e.preventDefault(); const cmd = inp.value; if (!cmd.trim()) { runIn(tb, '', s); renderPanes(true); return; } await runGuarded(cmd, { s, tb }); }
+      else if (e.key === 'ArrowUp' && h.length) { e.preventDefault(); tb.hi = Math.min(h.length - 1, tb.hi + 1); inp.value = tb.draft = h[tb.hi]; }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); tb.hi = Math.max(-1, tb.hi - 1); inp.value = tb.draft = tb.hi < 0 ? '' : h[tb.hi]; }
+      else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); clearScreen(); }
+      else if (e.key === 'c' && e.ctrlKey && !String(window.getSelection() || '')) { e.preventDefault(); tb.lines.push([...P(SLC.active(), tb.cwd), [inp.value + '^C', '']]); tb.draft = ''; renderPanes(true); }
+    });
+    $('#hfilter').addEventListener('input', renderHist);
+    document.addEventListener('input', (e) => { if (e.target.id === 'fq') { find.q = e.target.value; applyFind(true); } });
+    document.addEventListener('keydown', (e) => {
+      if (e.target.id === 'fq') { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFind(); } return; }
+      if (e.target.id === 'ai-q' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(e.target.value); return; }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(); return; }
+      if (e.key === 'Escape') showDrop(false);
+    }, true);
+    $('#filepick').addEventListener('change', (e) => { const fs = Array.from(e.target.files || []).map((x) => ({ name: x.name, size: x.size || 1024 })); e.target.value = ''; if (fs.length) uploadFiles(fs); });
+    $('#auth').addEventListener('seg-change', (e) => {
+      auth = e.detail.value; LS.set('auth', auth); renderAi();
+      toast(`AI 执行授权：${AUTH.find(([v]) => v === auth)[1]}`, auth === 'auto' ? 'warn' : 'info');
+    });
+
+    /* ── 会话切换 / 断线倒计时（跟随壳层每秒递减）── */
+    let curSid = SLC.active().id;
+    document.addEventListener('slc:session', () => {
+      const s = SLC.active();
+      if (pendingReconnect === s.id && s.state === 'ok') { pendingReconnect = ''; const tb = curTab(); if (tb) tb.lines.push(L(`[已重新连接 ${s.host}]`, 'c-g')); renderAll(true); return; }
+      if (s.id !== curSid) { curSid = s.id; if (find.open) closeFind(); selText = ''; renderAll(true); }
+      else renderAll(false);
+    });
+    document.addEventListener('slc:tick', () => {
+      if (!SLC.sessions.some((s) => s.state === 'hold')) return;
+      renderSess();
+      if (SLC.active().state !== 'hold') return;
+      renderTabs();
+      $$('.tm-banner.warn .num').forEach((n) => { n.textContent = SLC.active().hold + 's'; });
+      $$('.tm-input[aria-disabled]').forEach((i) => { i.placeholder = whyBroken(); i.dataset.reason = whyBroken(); });
+    });
+
+    /* ── 跨页带入的命令（如监控页「在终端执行」）：只放进目标会话输入行的草稿，由用户核对后回车执行，绝不自动执行 ── */
+    function takeIncoming() {
+      const qs = new URLSearchParams(location.search);
+      let cmd = qs.get('run') || ''; let sid = qs.get('sid') || ''; let from = qs.get('from') || '';
+      try {
+        const raw = localStorage.getItem('slc2:term-run');
+        if (raw != null) {
+          localStorage.removeItem('slc2:term-run');
+          let o = null; try { o = JSON.parse(raw); } catch (err) { o = null; }
+          const isObj = !!o && typeof o === 'object';
+          if (!cmd) cmd = isObj ? String(o.cmd || '') : raw;
+          if (isObj) { sid = sid || o.sid || ''; from = from || o.from || ''; }
+        }
+      } catch (err) { /* 隐私模式忽略 */ }
+      /* 消费后清掉地址参数，刷新页面不会重复带入 */
+      if (qs.has('run') || qs.has('sid')) history.replaceState(null, '', location.pathname + location.hash);
+      cmd = cmd.trim();
+      if (!cmd) return;
+      const want = sid ? SLC.sessions.find((x) => x.id === sid) : null;
+      if (sid && !want) toast('来源会话已关闭，命令已带入当前会话，请核对目标后再执行', 'warn', { duration: 6000 });
+      if (want && want.id !== SLC.active().id) SLC.switchSession(want.id);
+      const s = SLC.active(); const t = T(s);
+      let tb = curTab();
+      if (!tb) { tb = newTab(s); t.tabs.push(tb); t.panes = [tb.id]; t.split = false; t.focus = 0; }
+      tb.draft = cmd; tb.hi = -1;
+      renderAll(true);
+      const inp = $(`[data-in='${t.focus}']`); if (inp) inp.setSelectionRange(cmd.length, cmd.length);
+      const r = riskOf(cmd); const src = from ? `来自${from}的命令` : '带入的命令';
+      if (broken(s)) toast(`${src}已放入 ${s.name} 的输入行，但${whyBroken(s)}`, 'warn', { duration: 6000 });
+      else toast(`${src}已放入 ${s.name} · ${tb.title}（${tb.cwd}）的输入行，核对后按回车执行${r ? `；属高风险（${r}），回车后还需确认` : ''}`, r ? 'warn' : 'info', { duration: 6000 });
+    }
+
+    /* ── 初始化 ── */
+    renderSnips(); renderAll(true); renderAi(); takeIncoming();
+  })();
+  </script>
+</body>
+</html>
