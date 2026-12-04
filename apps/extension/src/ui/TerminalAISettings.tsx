@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, Plus, Pencil, Check, PlugZap, Download, Info, Trash2, CircleAlert, X } from "lucide-react";
 import {
-  saveAIConfig,
   testProviderConnection,
   PROVIDER_PRESETS,
   PROTOCOL_NOTES,
   PROTOCOL_LABELS,
+  MAX_AUTO_ROUNDS_LIMIT,
 } from "./ai-service.js";
 import type { AIConfig, AIProviderProfile, AIProtocol, ConnectionTestResult } from "./ai-service.js";
 
@@ -15,14 +15,56 @@ type TestState = { phase: "idle" } | { phase: "testing" } | { phase: "done"; res
 
 function Toggle(props: { on: boolean; onChange: (on: boolean) => void; label: string }) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={props.on}
-      aria-label={props.label}
-      className={`tai-set-switch ${props.on ? "on" : ""}`}
-      onClick={() => props.onChange(!props.on)}
-    />
+    <span className="tai-set-toggle">
+      <span className="tai-set-toggle-state">{props.on ? "已开启" : "已关闭"}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={props.on}
+        aria-label={props.label}
+        className={`tai-set-switch ${props.on ? "on" : ""}`}
+        onClick={() => props.onChange(!props.on)}
+      />
+    </span>
+  );
+}
+
+function AutoRoundsSetting(props: { rounds: number; onCommit: (rounds: number) => void }) {
+  const [rounds, setRounds] = useState(props.rounds);
+  useEffect(() => setRounds(props.rounds), [props.rounds]);
+
+  function commit(value: number) {
+    setRounds(value);
+    if (value !== props.rounds) props.onCommit(value);
+  }
+
+  return (
+    <div className="tai-set-srow">
+      <div className="lbl">连续自动排查<span className="val tai-set-rounds-value">最多 {rounds} 步</span></div>
+      <input
+        type="range" className="tai-set-range" min={1} max={MAX_AUTO_ROUNDS_LIMIT} step={1}
+        value={rounds}
+        onChange={(e) => setRounds(Number(e.currentTarget.value))}
+        onPointerUp={(e) => commit(Number(e.currentTarget.value))}
+        onPointerCancel={(e) => commit(Number(e.currentTarget.value))}
+        onKeyUp={(e) => commit(Number(e.currentTarget.value))}
+        onBlur={(e) => commit(Number(e.currentTarget.value))}
+        aria-label="连续自动排查步数"
+      />
+      <input
+        type="number" className="tai-set-input tai-set-rounds-input"
+        min={1} max={MAX_AUTO_ROUNDS_LIMIT} step={1}
+        value={rounds}
+        aria-label="输入连续自动排查步数"
+        onChange={(e) => {
+          const value = Number(e.currentTarget.value);
+          if (e.currentTarget.value && Number.isInteger(value) && value >= 1 && value <= MAX_AUTO_ROUNDS_LIMIT) {
+            commit(value);
+          }
+        }}
+      />
+      <div className="desc">一次提问最多自动排查设定的步数，每步可执行多条命令。范围 1–{MAX_AUTO_ROUNDS_LIMIT} 步；达到上限后可点击继续。</div>
+    </div>
   );
 }
 
@@ -179,7 +221,7 @@ export function TerminalAISettings(props: { config: AIConfig; onChange: (c: AICo
   const config = props.config;
 
   function commit(next: AIConfig) {
-    props.onChange(saveAIConfig(next));
+    props.onChange(next);
   }
 
   function setDefault(id: string) {
@@ -330,14 +372,15 @@ export function TerminalAISettings(props: { config: AIConfig; onChange: (c: AICo
             <div className="desc">关闭后隐藏对话入口的可用状态；配置仍会保留。</div>
           </div>
           <div className="tai-set-srow">
-            <div className="lbl">上下文轮数<span className="val">{config.session.contextTurns} 轮</span></div>
+            <div className="lbl">对话历史轮数<span className="val">{config.session.contextTurns} 轮</span></div>
             <input
               type="range" className="tai-set-range" min={2} max={30} step={2}
               value={config.session.contextTurns}
               onChange={(e) => updateSession({ contextTurns: Number(e.target.value) })}
             />
-            <div className="desc">每次提问携带的对话历史轮数。越大越有连贯性，也越消耗 token；建议 8–12。</div>
+            <div className="desc">每次请求携带多少轮之前的对话（一轮为你提问、AI 回答）；不限制自动执行次数。</div>
           </div>
+          <AutoRoundsSetting rounds={config.session.maxAutoRounds} onCommit={(maxAutoRounds) => updateSession({ maxAutoRounds })} />
           <div className="tai-set-srow">
             <div className="lbl">最大输出长度<span className="val">{config.session.maxTokens} tokens</span></div>
             <input

@@ -24,6 +24,8 @@ export interface AIProviderProfile {
 export interface AISessionConfig {
   /** 每次提问携带的对话历史轮数（一轮 = 用户+助手两条） */
   contextTurns: number;
+  /** 单次连续自动执行轮数；达到上限后可由用户续跑 */
+  maxAutoRounds: number;
   maxTokens: number;
   temperature: number;
   streaming: boolean;
@@ -92,6 +94,8 @@ export interface ChatMessage {
   content: string;
   timestamp: number;
   commands?: string[];
+  /** 客户端操作记录；显示在对话中，下次请求时作为用户反馈传给模型。 */
+  kind?: "approval-denied";
 }
 
 export interface CommandAssessment {
@@ -145,21 +149,26 @@ const SYSTEM_PROMPT = `你是一个 Linux 服务器终端智能助手，嵌入�
      · AI 想执行命令时，在 bash 代码块后紧跟一行 [[RUN]]
      · 前端解析到 [[RUN]] 就自动执行该代码块，把输出作为
        【终端命令执行输出】回灌，再发下一轮
-     · 轮次上限 MAX_AUTO_ROUNDS，防止死循环
+     · 可配置轮次上限，达到上限后由用户决定是否继续
    授权档位（readonly / ask / auto）决定是否真的执行：
-     · readonly：不执行任何写操作，只回灌「已被只读模式拒绝」
-     · ask：本次会话第一条弹确认，用户同意后本会话内不再问
+     · readonly：不自动执行；用户仍可手动发送命令卡
+     · ask：每批自动执行前确认待执行命令
      · auto：直接执行（危险命令仍由 assessCommand 拦截）
    ------------------------------------------------------------------ */
 export const AUTO_RUN_MARKER = "[[RUN]]";
-/** 单次提问最多自动执行几轮，防止模型陷入循环 */
-export const MAX_AUTO_ROUNDS = 4;
+/** 连续执行的默认轮数；达到上限后可手动续跑，避免模型死循环 */
+export const DEFAULT_MAX_AUTO_ROUNDS = 12;
+export const MAX_AUTO_ROUNDS_LIMIT = 256;
+export function normalizeMaxAutoRounds(value: unknown): number {
+  const count = Number(value);
+  return Number.isInteger(count) ? Math.max(1, Math.min(MAX_AUTO_ROUNDS_LIMIT, count)) : DEFAULT_MAX_AUTO_ROUNDS;
+}
 
 /** 三个反引号，避免在模板字符串里直接写代码围栏 */
 const FENCE = String.fromCharCode(96, 96, 96);
 
 /** 追加自动执行协议到系统提示词（按授权档位拼不同段落） */
-export function buildSystemPrompt(authMode: "readonly" | "ask" | "auto"): string {
+export function buildSystemPrompt(authMode: "readonly" | "ask" | "auto", maxAutoRounds = DEFAULT_MAX_AUTO_ROUNDS): string {
   if (authMode === "readonly") {
     return [
       SYSTEM_PROMPT,
@@ -171,7 +180,7 @@ export function buildSystemPrompt(authMode: "readonly" | "ask" | "auto"): string
     ].join("\n");
   }
   const confirmNote = authMode === "ask"
-    ? "执行前系统会弹确认框（用户可能拒绝）。被拒绝时不要重试同一命令，改为解释原因或给替代方案。"
+    ? "每批自动执行前系统会展示命令并弹确认框（用户可能拒绝）。被拒绝时不要重试同一命令。"
     : "执行不需要确认，直接下发。但危险命令会被系统拦截。";
   return [
     SYSTEM_PROMPT,
@@ -194,12 +203,13 @@ export function buildSystemPrompt(authMode: "readonly" | "ask" | "auto"): string
     `- 只需要给用户看、不需要你拿到结果的命令，不要加 ${AUTO_RUN_MARKER}`,
     `- ${confirmNote}`,
     "- 拿到执行输出后先给结论，再决定是否继续下一步",
-    `- 最多自动执行 ${MAX_AUTO_ROUNDS} 轮，请优先把最关键的几条命令合并执行`,
+    `- 单次最多连续自动执行 ${normalizeMaxAutoRounds(maxAutoRounds)} 轮，到达上限后用户可继续；请优先执行关键命令`,
   ].join("\n");
 }
 
 const DEFAULT_SESSION: AISessionConfig = {
   contextTurns: 10,
+  maxAutoRounds: DEFAULT_MAX_AUTO_ROUNDS,
   maxTokens: 2048,
   temperature: 0.3,
   streaming: true,
@@ -286,7 +296,11 @@ export function readAIConfig(): AIConfig {
       providers,
       activeProviderId,
       activeModel,
-      session: { ...DEFAULT_SESSION, ...(parsed.session || {}) },
+      session: {
+        ...DEFAULT_SESSION,
+        ...(parsed.session || {}),
+        maxAutoRounds: normalizeMaxAutoRounds(parsed.session?.maxAutoRounds),
+      },
     };
   } catch {
     return fallback;
@@ -448,7 +462,7 @@ export async function sendAIChat(
   abortController = new AbortController();
   const signal = abortController.signal;
 
-  const systemPrompt = buildSystemPrompt(authMode);
+  const systemPrompt = buildSystemPrompt(authMode, config.session.maxAutoRounds);
   const withSystem: AIMessage[] = [{ role: "system" as const, content: systemPrompt }, ...messages];
   const bodyMessages: AIMessage[] = provider.protocol === "anthropic"
     ? withSystem.filter((m) => m.role !== "system")

@@ -14,7 +14,7 @@ import {
   getActiveModel,
   isAIConfigured,
   PROTOCOL_LABELS,
-  MAX_AUTO_ROUNDS,
+  normalizeMaxAutoRounds,
 } from "./ai-service.js";
 import type { AIConfig, AIMessage, ChatMessage } from "./ai-service.js";
 import { TerminalAISettings } from "./TerminalAISettings.js";
@@ -186,9 +186,9 @@ const AUTH_LABELS: Record<AuthMode, string> = {
   auto: "完全访问",
 };
 const AUTH_DESCS: Record<AuthMode, string> = {
-  readonly: "仅查询类命令，写入/重启直接拒绝",
-  ask: "每次执行前确认，显示命令原文",
-  auto: "直接执行不询问，仅危险命令拦截",
+  readonly: "AI 不自动执行；命令卡仍可手动发送",
+  ask: "每批自动命令执行前展示原文并确认",
+  auto: "自动执行不询问，已知危险命令仍拦截",
 };
 function AuthIcon({ mode }: { mode: AuthMode }) {
   if (mode === "readonly") return <Shield size={12} strokeWidth={1.9} />;
@@ -496,6 +496,14 @@ function MessageBubble(props: {
   selectionLineCount?: number;
 }) {
   const { msg } = props;
+  if (msg.kind === "approval-denied") {
+    return (
+      <div className="tai-approval-denied" role="status">
+        <ShieldAlert size={13} aria-hidden="true" />
+        <span>{msg.content}</span>
+      </div>
+    );
+  }
   if (msg.role === "user") {
     return (
       <div className="tai-row-user">
@@ -566,9 +574,16 @@ export function TerminalAI(props: TerminalAIProps) {
   const [messages, setMessages] = useState<ChatMessage[]>(() => readChatHistory(props.serverId));
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [aiActivity, setAiActivity] = useState<"thinking" | "executing">("thinking");
   const [showSettings, setShowSettings] = useState(false);
   const [config, setConfig] = useState<AIConfig>(() => readAIConfig());
   const [streamContent, setStreamContent] = useState("");
+  const [pendingAutoRun, setPendingAutoRun] = useState<{
+    messages: ChatMessage[];
+    history: AIMessage[];
+    content: string;
+    taskPrompt: AIMessage;
+  } | null>(null);
   const streamMessageIdRef = useRef(genId());
   const [executedBackupTokens, setExecutedBackupTokens] = useState<string[]>([]);
   const [contextLineCount, setContextLineCount] = useState(0);
@@ -579,8 +594,24 @@ export function TerminalAI(props: TerminalAIProps) {
   const [authMode, setAuthMode] = useState<"readonly" | "ask" | "auto">("ask");
   const [authPopOpen, setAuthPopOpen] = useState(false);
   const authPopRef = useRef<HTMLDivElement | null>(null);
-  /* ask 模式下本次会话是否已确认过自动执行（确认一次后不再弹） */
-  const autoApprovedRef = useRef(false);
+  const [approvalCommands, setApprovalCommands] = useState<string[] | null>(null);
+  const approvalResolverRef = useRef<((approved: boolean) => void) | null>(null);
+  const runGenerationRef = useRef(0);
+  const finishApproval = useCallback((approved: boolean) => {
+    const resolve = approvalResolverRef.current;
+    approvalResolverRef.current = null;
+    setApprovalCommands(null);
+    resolve?.(approved);
+  }, []);
+  const requestApproval = useCallback((commands: string[]) => new Promise<boolean>((resolve) => {
+    approvalResolverRef.current = resolve;
+    setApprovalCommands(commands);
+  }), []);
+  useEffect(() => () => {
+    runGenerationRef.current += 1;
+    approvalResolverRef.current?.(false);
+    approvalResolverRef.current = null;
+  }, []);
   /* 最小化为悬浮球（2026-11-10）：用户要求"缩成侧边 AI 萌宠"。
      实现选悬浮球而不是窄旁条 —— 不占终端宽度、不遮挡内容。 */
   const [minimized, setMinimized] = useState(false);
@@ -694,22 +725,25 @@ export function TerminalAI(props: TerminalAIProps) {
   }, [props.serverId, showSettings]);
 
   useEffect(() => {
+    runGenerationRef.current += 1;
+    finishApproval(false);
     abortAIRequest();
     setMessages(readChatHistory(props.serverId));
     setUnreadReply(false);
     setInput("");
     setIsLoading(false);
     setStreamContent("");
+    setPendingAutoRun(null);
     setExecutedBackupTokens([]);
     setRunningCards({});
     setAnalyzingKey(null);
-  }, [props.serverId]);
+  }, [props.serverId, finishApproval]);
 
   useEffect(() => {
-    if (scrollRef.current && followScrollRef.current) {
+    if (scrollRef.current && (followScrollRef.current || approvalCommands)) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, streamContent, runningCards]);
+  }, [messages, streamContent, runningCards, approvalCommands]);
 
   useEffect(() => {
     saveChatHistory(props.serverId, messages);
@@ -736,6 +770,11 @@ export function TerminalAI(props: TerminalAIProps) {
       const panel = panelRef.current;
       const active = document.activeElement;
       if (!panel || !(active instanceof Node) || !panel.contains(active)) return;
+      if (approvalResolverRef.current) {
+        e.preventDefault();
+        finishApproval(false);
+        return;
+      }
       if (showSettings) setShowSettings(false);
       else if (authPopOpen) setAuthPopOpen(false);
       else if (modelPopOpen) setModelPopOpen(false);
@@ -743,14 +782,16 @@ export function TerminalAI(props: TerminalAIProps) {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showSettings, modelPopOpen, authPopOpen, isLoading]);
+  }, [showSettings, modelPopOpen, authPopOpen, isLoading, finishApproval]);
 
   /** 组装请求历史：会话轮数截断；终端画面 / 选中引用并入最后一条用户消息（紧贴问题，弱模型也能注意到） */
   const buildHistory = useCallback((nextMessages: ChatMessage[], question: string): AIMessage[] => {
     const turnWindow = Math.max(1, config.session.contextTurns) * 2;
     const history: AIMessage[] = nextMessages.slice(-turnWindow).map((m) => ({
-      role: m.role,
-      content: m.content,
+      role: m.kind === "approval-denied" ? "user" : m.role,
+      content: m.kind === "approval-denied"
+        ? `【命令授权结果】用户拒绝了上一批命令。${m.content} 除非用户明确改变决定，不要再次申请执行同一批命令；请根据已有信息回答，或提出不同的排查方法。`
+        : m.content,
     }));
     const contextParts: string[] = [];
     if (terminalAvailable) {
@@ -789,22 +830,26 @@ export function TerminalAI(props: TerminalAIProps) {
   /* 核心：一次提问 + 自动执行循环
      ------------------------------------------------------------------
      流程：发请求 → 解析 [[RUN]] → 执行 → 把输出回灌 → 再发 → …
-     直到没有 [[RUN]]、或达到 MAX_AUTO_ROUNDS、或用户终止。
+     直到没有 [[RUN]]、或达到配置的连续轮数（用户可续跑）、或用户终止。
      授权档位：
-       readonly → 不执行，回灌「只读模式拒绝」
-       ask      → 本次会话首次执行前弹确认（用 confirm 简化）
+       readonly → 不自动执行，展示命令供用户手动发送
+       ask      → 每批自动执行前弹应用内确认框
        auto     → 直接执行（危险命令仍被 assessCommand 拦截）
      ------------------------------------------------------------------ */
   const runRequest = useCallback(async (
     nextMessages: ChatMessage[],
     history: AIMessage[],
     autoRounds = 0,
+    resumeContent?: string,
+    taskPrompt: AIMessage = history[history.length - 1],
   ) => {
+    const runGeneration = runGenerationRef.current;
     streamMessageIdRef.current = genId();
     setIsLoading(true);
+    setAiActivity("thinking");
     setStreamContent("");
     try {
-      const fullContent = await sendAIChat(
+      const fullContent = resumeContent ?? await sendAIChat(
         config,
         history,
         (chunk) => {
@@ -812,54 +857,71 @@ export function TerminalAI(props: TerminalAIProps) {
         },
         authMode,
       );
-      const commands = extractCommands(fullContent);
-      const aiMsg: ChatMessage = {
+      const withAi = resumeContent ? nextMessages : [...nextMessages, {
         id: streamMessageIdRef.current,
-        role: "assistant",
+        role: "assistant" as const,
         content: fullContent,
         timestamp: Date.now(),
-        commands,
-      };
-      const withAi = [...nextMessages, aiMsg];
-      setMessages(withAi);
-      if (minimizedRef.current) setUnreadReply(true);
+        commands: extractCommands(fullContent),
+      }];
+      if (!resumeContent) {
+        /* 回复已提交到消息列表：立即撤掉流式预览，避免授权等待时重复显示同一回复。 */
+        setStreamContent("");
+        setMessages(withAi);
+        if (minimizedRef.current) setUnreadReply(true);
+      }
 
       /* ---- 自动执行 ---- */
       const autoRuns = authMode === "readonly" ? [] : parseAutoRuns(fullContent);
-      if (autoRuns.length === 0 || autoRounds >= MAX_AUTO_ROUNDS) {
-        if (autoRuns.length > 0 && autoRounds >= MAX_AUTO_ROUNDS) {
-          /* 到轮次上限：提示一下，不静默停 */
-          setMessages((prev) => [...prev, {
-            id: genId(),
-            role: "assistant",
-            content: `（已达单次自动执行上限 ${MAX_AUTO_ROUNDS} 轮，后续命令请手动执行）`,
-            timestamp: Date.now(),
-          }]);
-        }
+      if (autoRuns.length === 0 || autoRounds >= normalizeMaxAutoRounds(config.session.maxAutoRounds)) {
+        if (autoRuns.length > 0) setPendingAutoRun({ messages: withAi, history, content: fullContent, taskPrompt });
         setStreamContent("");
         setIsLoading(false);
         return;
       }
 
-      /* ask 模式：首次执行前确认一次，本次会话记住 */
-      if (authMode === "ask" && !autoApprovedRef.current) {
-        const preview = autoRuns.map((c) => `  $ ${c}`).join("\n");
-        const ok = window.confirm(`AI 请求执行以下命令：\n\n${preview}\n\n允许执行吗？（本次会话不再询问）`);
+      /* ask 模式：每批新命令都确认，避免后续轮次绕过用户授权 */
+      if (authMode === "ask") {
+        const ok = await requestApproval(autoRuns);
+        if (runGeneration !== runGenerationRef.current) return;
         if (!ok) {
+          const deniedMessage: ChatMessage = {
+            id: genId(),
+            role: "assistant",
+            kind: "approval-denied",
+            content: "已拒绝 · 本批命令未执行，自动执行已停止。AI 将基于已有信息继续分析。",
+            timestamp: Date.now(),
+          };
+          setMessages([...withAi, deniedMessage]);
+          setStreamContent("");
+          setAiActivity("thinking");
+          const deniedFeedback: AIMessage = {
+            role: "user",
+            content: `【命令授权结果】用户拒绝执行以下命令，本批命令均未发送到服务器：\n${autoRuns.map((cmd) => `$ ${cmd}`).join("\n")}\n除非用户明确改变决定，不要重试或再次申请这批命令。基于已有输出给出结论和可选的其他排查方法；本次回复不要请求自动执行命令。`,
+          };
+          const recentHistory = [...history, { role: "assistant" as const, content: fullContent }, deniedFeedback]
+            .slice(-Math.max(2, config.session.contextTurns * 2));
+          const followupHistory = recentHistory.includes(taskPrompt)
+            ? recentHistory
+            : [taskPrompt, ...recentHistory];
+          /* 拒绝结果只回传一次；续答仅展示建议，不再解析 [[RUN]] 或发起授权。 */
+          const followup = await sendAIChat(config, followupHistory, setStreamContent, authMode);
+          if (runGeneration !== runGenerationRef.current) return;
           setMessages((prev) => [...prev, {
             id: genId(),
             role: "assistant",
-            content: "已拒绝执行。如果你希望我继续，请切换授权档位或手动执行上述命令。",
+            content: followup,
             timestamp: Date.now(),
+            commands: extractCommands(followup),
           }]);
           setStreamContent("");
           setIsLoading(false);
           return;
         }
-        autoApprovedRef.current = true;
       }
 
       /* 逐条执行，收集输出 */
+      setAiActivity("executing");
       const results: string[] = [];
       for (const cmd of autoRuns) {
         const assessment = assessCommand(cmd);
@@ -883,13 +945,18 @@ export function TerminalAI(props: TerminalAIProps) {
 
       /* 回灌输出，继续下一轮 */
       const feedBack = `【终端命令执行输出】\n${results.join("\n\n")}`;
-      const nextHistory: AIMessage[] = [
+      /* 长排查也限制每轮请求的历史长度，保留原问题及最近的命令输出。 */
+      const historyWithFeedback: AIMessage[] = [
         ...history,
         { role: "assistant", content: fullContent },
         { role: "user", content: feedBack },
       ];
+      const recentHistory = historyWithFeedback.slice(-Math.max(2, config.session.contextTurns * 2));
+      const nextHistory = recentHistory.includes(taskPrompt)
+        ? recentHistory
+        : [taskPrompt, ...recentHistory];
       setStreamContent("");
-      await runRequest(withAi, nextHistory, autoRounds + 1);
+      await runRequest(withAi, nextHistory, autoRounds + 1, undefined, taskPrompt);
     } catch (err: any) {
       if (err?.name === "AbortError") {
         setIsLoading(false);
@@ -906,19 +973,26 @@ export function TerminalAI(props: TerminalAIProps) {
       setIsLoading(false);
       setStreamContent("");
     }
-  }, [authMode, config, controller, parseAutoRuns]);
+  }, [authMode, config, controller, parseAutoRuns, requestApproval]);
 
   const handleSend = useCallback(async (messageText?: string) => {
     const text = (messageText ?? input).trim();
     if (!text || isLoading || !configured) return;
 
     const userMsg: ChatMessage = { id: genId(), role: "user", content: text, timestamp: Date.now() };
+    setPendingAutoRun(null);
     const nextMessages = [...messages, userMsg];
     followScrollRef.current = true;
     setMessages(nextMessages);
     setInput("");
     await runRequest(nextMessages, buildHistory(nextMessages, text));
   }, [configured, input, isLoading, messages, buildHistory, runRequest]);
+
+  const handleContinueAutoRun = useCallback(async () => {
+    if (!pendingAutoRun || isLoading) return;
+    setPendingAutoRun(null);
+    await runRequest(pendingAutoRun.messages, pendingAutoRun.history, 0, pendingAutoRun.content, pendingAutoRun.taskPrompt);
+  }, [pendingAutoRun, isLoading, runRequest]);
 
   /** 命令卡「发送到终端」：写入 PTY 并捕获输出，卡片进入 等待输出 → 已捕获 状态 */
   const handleExecute = useCallback(async (command: string, cardId: string) => {
@@ -969,7 +1043,10 @@ export function TerminalAI(props: TerminalAIProps) {
   }, [buildHistory, configured, isLoading, messages, runRequest]);
 
   function handleNewChat() {
+    runGenerationRef.current += 1;
+    finishApproval(false);
     abortAIRequest();
+    setPendingAutoRun(null);
     setMessages([]);
     setInput("");
     setIsLoading(false);
@@ -1146,11 +1223,11 @@ export function TerminalAI(props: TerminalAIProps) {
             className="tai-hdr-btn"
             title="最小化为悬浮球"
             aria-label="最小化"
-            onClick={() => setMinimized(true)}
+            onClick={() => { finishApproval(false); setMinimized(true); }}
           >
             <Minus size={15} />
           </button>
-          <button type="button" className="tai-hdr-btn" title="AI 设置" onClick={() => setShowSettings(true)}>
+          <button type="button" className="tai-hdr-btn" title="AI 设置" onClick={() => { finishApproval(false); setShowSettings(true); }}>
             <Settings2 size={13} />
           </button>
           <button type="button" className="tai-hdr-btn" title="关闭" onClick={props.onClose}>
@@ -1235,7 +1312,34 @@ export function TerminalAI(props: TerminalAIProps) {
           />
         ))}
 
-        {isLoading && streamContent && (
+        {approvalCommands && (
+          <section className="tai-approval-card" role="group" aria-labelledby="tai-approval-title" aria-describedby="tai-approval-description">
+            <div className="tai-approval-heading">
+              <ShieldAlert size={15} className="tai-approval-shield" aria-hidden="true" />
+              <strong id="tai-approval-title">待确认执行</strong>
+              <Loader size={12} className="tai-approval-wait tai-spin" aria-hidden="true" />
+              <span id="tai-approval-description">将发送到当前服务器</span>
+            </div>
+            <div className="tai-approval-list" aria-label="待执行命令">
+              {approvalCommands.map((command, index) => (
+                <div className="tai-approval-command" key={index}><span aria-hidden="true">$</span><code>{command}</code></div>
+              ))}
+            </div>
+            <div className="tai-approval-actions">
+              <button type="button" className="tai-approval-cancel" onClick={() => finishApproval(false)}>取消</button>
+              <button type="button" className="tai-approval-allow" onClick={() => finishApproval(true)}>允许执行</button>
+            </div>
+          </section>
+        )}
+
+        {pendingAutoRun && !isLoading && (
+          <div className="tai-auto-pause">
+            <span>已连续自动排查 {normalizeMaxAutoRounds(config.session.maxAutoRounds)} 步，等待你决定是否继续。</span>
+            <button type="button" onClick={() => void handleContinueAutoRun()}>继续执行下一轮</button>
+          </div>
+        )}
+
+        {isLoading && streamContent && !approvalCommands && (
           <MessageBubble
             msg={{ id: streamMessageIdRef.current, role: "assistant", content: streamContent, timestamp: 0 }}
             streaming
@@ -1247,10 +1351,10 @@ export function TerminalAI(props: TerminalAIProps) {
           />
         )}
 
-        {isLoading && !streamContent && (
-          <div className="tai-thinking">
+        {isLoading && !streamContent && !approvalCommands && (
+          <div className="tai-thinking" role="status">
             <Loader size={12} className="tai-spin" />
-            <span>思考中…</span>
+            <span>{aiActivity === "executing" ? "正在执行命令…" : "思考中…"}</span>
           </div>
         )}
       </div>
@@ -1312,7 +1416,7 @@ export function TerminalAI(props: TerminalAIProps) {
                     role="menuitemradio"
                     aria-checked={authMode === m}
                     className={`tai-auth-item${authMode === m ? " on" : ""}`}
-                    onClick={() => { setAuthMode(m); setAuthPopOpen(false); }}
+                    onClick={() => { finishApproval(false); setAuthMode(m); setAuthPopOpen(false); }}
                   >
                     <AuthIcon mode={m} />
                     <span className="dt">
@@ -1344,7 +1448,11 @@ export function TerminalAI(props: TerminalAIProps) {
                 · 已提交未出字     → 转圈（不可点，此时"停止"没有意义）
                 · 正在流式输出     → ■ 终止（点了 abort，已输出内容保留）
               三者占据同一位置，永不同时出现。 */}
-          {isLoading && !streamContent ? (
+          {approvalCommands ? (
+            <span className="tai-send tai-send-wait" title="等待确认执行命令" aria-label="等待确认">
+              <ShieldAlert size={14} />
+            </span>
+          ) : isLoading && !streamContent ? (
             <span className="tai-send tai-send-wait" title="等待模型响应" aria-label="等待中">
               <Loader size={14} className="tai-spin" />
             </span>
