@@ -1,6 +1,6 @@
 {
   "name": "@server-log-console/electron",
-  "version": "0.3.343",
+  "version": "0.3.360",
   "description": "Server Log Console desktop app",
   "author": "lyc",
   "private": true,
