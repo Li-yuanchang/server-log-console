@@ -1,0 +1,1175 @@
+
+@media (max-width: 960px) {
+  .transfer-history-dialog,
+  .confirm-dialog.transfer-history-dialog {
+    width: min(100vw - 20px, 960px);
+    max-height: min(90vh, 900px);
+  }
+
+  .transfer-history-summary-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .transfer-history-filter-row {
+    grid-template-columns: minmax(0, 1fr) repeat(2, minmax(150px, 1fr));
+  }
+
+  .transfer-history-filter-meta {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
+@media (max-width: 720px) {
+  .transfer-history-dialog,
+  .confirm-dialog.transfer-history-dialog {
+    width: min(100vw - 16px, 860px);
+    padding: 16px;
+  }
+
+  .transfer-history-dialog-head,
+  .transfer-history-card-head {
+    grid-template-columns: 1fr;
+    display: grid;
+  }
+
+  .transfer-history-card-topbar {
+    display: grid;
+    gap: 10px;
+  }
+
+  .transfer-history-card-toolbar {
+    justify-content: flex-start;
+  }
+
+  .transfer-history-filter-row {
+    grid-template-columns: 1fr;
+  }
+
+  .transfer-history-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .transfer-history-path-line {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .transfer-history-card .transfer-history-meta {
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .transfer-history-filter-meta {
+    grid-column: auto;
+    justify-self: start;
+    padding-left: 0;
+  }
+}
+
+.workspace-head {
+  padding-bottom: 0;
+  border-bottom: 1px solid #e4e9ee;
+  margin-bottom: 0;
+}
+
+.workspace-placeholder {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-height: 140px;
+  padding: 20px 18px;
+  border: 1px dashed #ccd6e1;
+  border-radius: var(--r-m);
+  background: var(--panel);
+  color: var(--ink-soft);
+}
+
+.workspace-placeholder strong {
+  color: var(--ink);
+  font-size: var(--fs-sm);
+}
+
+.workspace-placeholder span {
+  font-size: var(--fs-xs);
+}
+
+.workspace-placeholder-error {
+  border-color: #e0c7c7;
+  background: linear-gradient(180deg, #fffafa, #f7efef);
+}
+
+.connect-status-busy {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.connect-status-idle {
+  color: var(--ink-muted);
+}
+
+.connect-progress-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.connect-progress-host {
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted);
+}
+
+/* .connect-spinner 已删除（2026-11-12）：目录加载改用 DirSkeleton 骨架行，无引用 */
+
+
+.xterm-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.xterm-container {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  padding: 4px;
+}
+
+.xterm-container .xterm {
+  width: 100% !important;
+  height: 100%;
+}
+
+/* 2026-10-27 修正高度基准：
+   原来 screen/viewport/scroll-area 都是 width:100% + 由 .xterm 的 height:100% 撑开。
+   当 .xterm-container 带 padding 16px 时，.xterm 的 height:100% 取的是容器
+   「外部高度」（703px），而可用内容高度只有 671px —— 实测 screen 702px、
+   viewport 671px，超出 31px，导致内容顶到容器右下边缘、视觉上「只留了上左」。
+   现在显式用 box-sizing + 100% 高度对齐内容盒；容器已是 border-box，
+   子级各自的 100% 会正确落在 padding box 内。 */
+.xterm-container .xterm-screen,
+.xterm-container .xterm-viewport,
+.xterm-container .xterm-scroll-area {
+  width: 100% !important;
+  box-sizing: border-box;
+}
+
+/* DOM 渲染器的行容器必须跟随 viewport 高度，不能自己撑出容器 */
+.xterm-container .xterm-rows {
+  box-sizing: border-box;
+}
+
+/* 视口底色以 xterm 内联主题底色为准（terminalScheme.theme.background，
+   随「终端配色」槽位实时刷新）——CSS 不再强制覆盖，避免与行渲染底色两套值 */
+.xterm-container .xterm-viewport {
+  overflow-y: auto;
+  /* 隐藏纵向滚动条（2026-10-04）：保留滚轮/触摸滚动能力，但不要可见滚动条——
+     窄终端里那条灰条既占宽又碍眼。scrollbar-width + webkit 伪元素双覆盖，
+     压过 theme-modern 全局 ::-webkit-scrollbar{width:6px}。 */
+  scrollbar-width: none;
+}
+
+.xterm-container .xterm-viewport::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/* xterm 6 自绘的覆盖式滚动条（.xterm-scrollable-element > .scrollbar）一并隐藏 */
+.xterm-container .xterm-scrollable-element > .scrollbar,
+.xterm-container .xterm-scrollable-element > .scrollbar > .slider {
+  display: none !important;
+}
+
+/* xterm 会在 .xterm-scrollable-element 上写行内 background-color（= 终端配色底色，
+   如 rgb(46,52,64)）。它与容器/主题底色不一致时，就会在终端区形成一块异色。
+   行内样式盖不过 CSS 普通规则，故用 !important 去掉该行内底色，露出容器统一底色。
+   （内联的 position/overflow 等由 xterm 自身管理，保持不动） */
+.xterm-container .xterm-scrollable-element {
+  background-color: transparent !important;
+}
+
+.workspace-startup-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 12px 14px;
+  border: 1px solid #d8e0e8;
+  border-radius: var(--r-m);
+  background: var(--panel);
+}
+
+.workspace-startup-head {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.workspace-startup-head strong {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: #1e2b39;
+}
+
+.workspace-startup-head span {
+  font-size: var(--fs-2xs);
+  color: var(--ink-soft);
+}
+
+.pip-standalone .workspace-startup-card,
+.pip-standalone .empty-box.sidebar-empty-box {
+  border: none;
+  border-radius: 0;
+  background: var(--log-viewer-background, var(--shell));
+  box-shadow: none;
+}
+
+.pip-standalone .workspace-startup-head strong,
+.pip-standalone .empty-box.sidebar-empty-box strong {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.pip-standalone .workspace-startup-head span,
+.pip-standalone .empty-box.sidebar-empty-box span {
+  color: rgba(195, 208, 224, 0.74);
+}
+
+/* ── File loading overlay ── */
+@keyframes file-loading-sweep {
+  0%   { transform: translateX(-80%); }
+  100% { transform: translateX(180%); }
+}
+@keyframes file-loading-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes file-loading-pulse {
+  0%, 100% { opacity: 0.58; }
+  50%      { opacity: 0.86; }
+}
+
+/* ── Toast notifications ──
+   位置优化（用户反馈 2026-09-30：底部中央气泡压在操作区附近，很碍事）：
+   改到顶部中央（会话页签行下方）——距左树/右工具组/文件行都远；
+   整条气泡 pointer-events:none（仅关闭钮可点）→ 物理上不挡任何点击。 */
+.toast-container {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 11050;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 7px;
+  pointer-events: none;
+  max-width: min(420px, calc(100vw - 48px));
+  width: max-content;
+}
+.toast-item {
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(420px, calc(100vw - 48px));
+  min-height: 48px;
+  padding: 11px 13px 11px 14px;
+  border-radius: 12px;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  color: var(--ink, #1e293b);
+  background: rgba(252, 253, 255, 0.94);
+  border: 1px solid rgba(21, 27, 37, 0.1);
+  box-shadow: 0 16px 46px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.05);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  animation: toast-slide-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  cursor: default;
+  word-break: break-word;
+}
+.toast-item-exit {
+  animation: toast-slide-out 0.16s ease-in both;
+}
+.toast-icon {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-l);
+  background: rgba(100, 116, 139, 0.08);
+}
+.toast-icon-loading {
+  opacity: 0.76;
+}
+.toast-icon-loading svg {
+  color: var(--ink-muted);
+  animation: toast-spin 1.4s linear infinite;
+}
+.toast-icon-success {
+  background: rgba(106, 163, 106, 0.12);
+}
+.toast-icon-success svg { color: #6aa36a; }
+.toast-icon-error {
+  background: rgba(200, 122, 110, 0.12);
+}
+.toast-icon-error svg { color: #c87a6e; }
+.toast-message {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-soft, #475569);
+  font-weight: 500;
+}
+.toast-dismiss {
+  flex-shrink: 0;
+  pointer-events: auto;
+  width: 20px !important;
+  height: 20px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  cursor: pointer;
+  visibility: hidden;
+  opacity: 0;
+  color: inherit !important;
+  border-radius: 4px !important;
+  transition: opacity 0.15s, visibility 0.15s;
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  filter: none !important;
+  transform: none !important;
+  font-size: inherit !important;
+}
+.toast-item:hover .toast-dismiss { visibility: visible; opacity: 0.4; }
+.toast-item:hover .toast-dismiss:hover { opacity: 0.8; }
+@keyframes toast-slide-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes toast-slide-out {
+  from { opacity: 1; transform: translateY(0); }
+  to   { opacity: 0; transform: translateY(6px); }
+}
+@keyframes toast-spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+/* ── Transfer progress HUD：已整体退役（2026-11-06） ──
+   原 .upload-progress-bar / .upload-progress-card / -icon / -track / -fill /
+   -detail-grid 一族（右下角「正在下载」悬浮卡）全部删除。原因：
+   ① 与文件表行内传输列、传输记录抽屉「进行中」区三处重复显示同一进度；
+   ② 上传侧的悬浮气泡 2026-09-30 已因遮挡视线移除，下载侧留着导致两侧行为不一致；
+   ③ 外壳 pointer-events:none 而卡内 × 未恢复 auto，"取消下载"实际点不动。
+   进度与取消入口现由传输记录抽屉 + 文件表传输列承载（见 TransferHistoryDrawer）。 */
+
+.file-loading-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 24px;
+  animation: file-loading-fade-in 0.24s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+/* .file-loading-card/-head/-bar/-label 已删除（2026-11-02）：
+   打开文件加载换统一 logo 加载语言（LogoLoader 无卡浮层，styles-empty-state.css），
+   定位仍沿用上方 .file-loading-overlay；卡片盒退役。 */
+.viewer-content-loading {
+  opacity: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.viewer-empty-state {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 20px 18px;
+  min-height: 140px;
+  border: 1px dashed #cfd8e2;
+  border-radius: var(--r-m);
+  background: linear-gradient(180deg, #fafbfd, #f3f6f9);
+  color: var(--ink-soft);
+}
+
+.viewer-pip-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 40px 20px;
+  min-height: 200px;
+  width: 100%;
+  flex: 1 1 auto;
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+.viewer-pip-placeholder strong {
+  font-size: var(--fs-base);
+  color: var(--ink);
+}
+
+.viewer-pip-placeholder .ghost-button {
+  align-self: center;
+  display: inline-flex;
+  /* 垂直居中（2026-10-24 用户反馈「小窗时主窗口的按钮样式不对、文字没有垂直居中」）：
+     原只有 justify-content:center（管水平），缺 align-items → inline-flex 下行盒按
+     基线定位，文字整体偏上；且父容器 align-items:center 会把按钮宽度收缩到内容宽，
+     与 .ghost-button 的 height:28px + 左右 12px padding 叠加后显得又窄又扁。
+     这里补齐 align-items 并把最小宽度交回按钮自身规格。 */
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-width: fit-content;
+}
+
+.pip-viewer-wrap {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.workspace-panel > div > .pip-viewer-wrap {
+  display: contents;
+}
+
+.pip-viewer-root {
+  /* 用户决策 2026-09-30：不再自带深色令牌/深色底，直接继承 .app-shell 主题令牌，
+     日志亮色规则（theme-modern-v2.css §31 收编节）同步作用于本容器 */
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg, #fafafa);
+  color: var(--ink, #171717);
+  font-family: var(--app-font-family, inherit);
+  font-size: var(--fs-2xs);
+  line-height: 1.5;
+}
+
+.pip-viewer-root .viewer-console {
+  border: none;
+  border-radius: 0;
+}
+
+.pip-viewer-root .workspace-strip {
+  display: none;
+}
+
+.pip-viewer-root .compact-meta {
+  display: none;
+}
+
+.pip-viewer-root .file-tools-panel {
+  display: none;
+}
+
+.pip-viewer-root .result-tab-strip {
+  display: none;
+}
+
+.pip-viewer-root .reader-rail {
+  display: none;
+}
+
+.pip-viewer-root .viewer-content-shell {
+  flex: 1;
+  min-height: 0;
+}
+
+.viewer-floating-header {
+  position: sticky;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  /* 对齐原型 .pip .ph：主题面板色头部 + 主题分隔线 */
+  background: var(--panel-muted, #f5f5f5);
+  border-bottom: 1px solid var(--line, #eaeaea);
+  z-index: 40;
+  -webkit-app-region: drag;
+  min-height: 40px;
+  flex-shrink: 0;
+}
+
+/* 对齐终端小窗的头部骨架（2026-10-24 用户反馈「日志小窗比终端小窗弱一档，
+   名称和快捷键跟顶部 header 分开了，照终端小窗的结构与样式调整」）：
+   两列 grid（标题 1fr + 动作 auto），标题左对齐、动作靠右，
+   与 .terminal-panel-bar-standalone 同构。
+   原先此处只给了 padding-left: 88px，grid 仍是基础规则的三列
+   （72px 1fr auto）→ 标题落进中间弹性列且 text-align:center，
+   视觉上脱离左缘、与顶部 header 分离。 */
+.viewer-floating-header-standalone {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  /* 高度/内边距取终端小窗的实测规格（theme-modern 下 40px + 8px 14px），
+     两个小窗的头部因此等高齐平，不再「日志小窗弱一档」。 */
+  min-height: 40px;
+  padding: 8px 14px;
+}
+
+/* standalone 下占位元素不再需要（标题 1fr 撑开，动作自然靠右） */
+.viewer-floating-header-standalone .viewer-floating-header-spacer {
+  display: none;
+}
+
+.viewer-floating-header-standalone .viewer-floating-header-title {
+  justify-items: start;
+  text-align: left;
+  align-self: center;
+}
+
+.viewer-floating-header-standalone .viewer-floating-header-actions {
+  justify-self: end;
+  align-self: center;
+  gap: 4px;
+}
+
+/* macOS：为红绿灯让位（88px）+ 顶部呼吸，与终端小窗同名规则一致。
+   Windows 的 PiP 窗口 titleBarStyle:hiddenInset 不被支持 → 退回系统原生
+   标题栏（自带上边距），故不需要这些让位。 */
+.electron-macos-immersive .viewer-floating-header-standalone {
+  padding-top: 10px;
+  padding-left: 88px;
+}
+
+.viewer-floating-header-standalone .viewer-floating-header-actions {
+  opacity: 1;
+  /* 同 hover 块：不写 translateY(0)（2026-10-25）—— transform 会成为 fixed 子元素
+     （Windows 自绘 WindowControls）的包含块，导致其脱离窗口右上角。 */
+  pointer-events: auto;
+}
+
+.viewer-floating-header-spacer {
+  min-width: 0;
+  min-height: 1px;
+}
+
+.viewer-floating-header-title {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  text-align: center;
+}
+
+.viewer-floating-header-title strong {
+  color: var(--ink, #171717);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viewer-floating-header-title span {
+  color: var(--ink-muted, #8f8f8f);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viewer-floating-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: end;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+  -webkit-app-region: no-drag;
+}
+
+.pip-viewer-root:hover .viewer-floating-header-actions,
+.pip-viewer-wrap:hover .viewer-floating-header-actions,
+.viewer-floating-header:focus-within .viewer-floating-header-actions {
+  opacity: 1;
+  /* ⚠️ 不写 transform:translateY(0)（2026-10-25 修复「hover 后按钮排布错乱」）：
+     任何非 none 的 transform（含 identity 的 translateY(0)）都会成为 fixed 子元素
+     的包含块 —— Windows 独立小窗的 WindowControls（自绘最小化/最大化/关闭）是
+     actions 的 fixed 子元素，一旦 actions 带 transform，它就从"相对窗口右上角"
+     变成"相对 actions 盒"定位，落到图标下方。
+     styles-sidebar-toolbar.css 里曾加 .pip-standalone…{transform:none} 修复，
+     但本 hover 块与其同特异性 (0,3,0) 且在产物中更靠后 → hover（:focus-within，
+     鼠标点过头部按钮后）触发时 translateY(0) 又把 transform:none 盖掉，错位复现
+     —— 正是"默认正常、hover 后变乱"的现象。从头显隐只靠 opacity 即可。 */
+  pointer-events: auto;
+}
+
+.viewer-floating-header-actions .ghost-button {
+  /* 不再写死深色圆形按钮，走全局主题 ghost-button；只做紧凑方形尺寸（原型 .btn.icon 28px） */
+  min-width: 28px;
+  width: 28px;
+  min-height: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-s, 6px);
+}
+
+.viewer-floating-header-actions .ghost-button svg {
+  opacity: 0.88;
+}
+
+.viewer-debug-anchor {
+  position: relative;
+  display: flex;
+}
+
+.viewer-floating-status {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, calc(100vw - 28px));
+  max-width: min(360px, calc(100vw - 28px));
+  padding: 10px 12px;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: var(--r-l, 10px);
+  background: var(--panel, #ffffff);
+  /* 写字面值而非 var(--shadow-pop)：2026-11-16 旧 v2 悬浮层阴影别名归并改名后，
+     --shadow-pop 首次有了定义（悬浮层大阴影），而本浮层历史上一直走兜底值
+     「0 18px 40px …」（此前 --shadow-pop 并不存在）。若直接引用会让本浮层
+     阴影突变，违背「归一零视觉变化」；等本规则按 token 口径重新校准时再切。 */
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.18);
+  z-index: 45;
+  -webkit-app-region: no-drag;
+}
+
+.viewer-floating-status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.viewer-floating-status-head strong {
+  color: var(--ink, #171717);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.viewer-floating-status-head span {
+  color: var(--ink-muted, #8f8f8f);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+}
+
+.viewer-floating-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.viewer-floating-status-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #eaeaea);
+  background: var(--panel-muted, #f5f5f5);
+  color: var(--ink-soft, #666666);
+  font-size: var(--fs-2xs);
+  line-height: 1.2;
+}
+
+.viewer-floating-status-chip-live {
+  border-color: color-mix(in srgb, var(--green, #0a7b3e) 32%, transparent);
+  background: color-mix(in srgb, var(--green, #0a7b3e) 10%, transparent);
+  color: var(--green, #0a7b3e);
+}
+
+.viewer-floating-status-text {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  min-height: 22px;
+  color: var(--ink-soft, #666666);
+  font-size: var(--fs-2xs);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.45;
+}
+
+.viewer-floating-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: min(28vh, 168px);
+  overflow: auto;
+}
+
+.viewer-floating-activity-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.viewer-floating-activity-line span {
+  color: var(--ink-muted, #8f8f8f);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+}
+
+.viewer-floating-activity-line strong {
+  min-width: 0;
+  color: var(--ink, #171717);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pip-standalone {
+  padding: 0 !important;
+  /* 日志小窗跟随主题底色（终端小窗由 .pip-terminal-standalone 单独保持深色） */
+  background: var(--bg, #fafafa);
+}
+
+.pip-standalone .sidebar-panel {
+  display: none !important;
+}
+
+.pip-standalone .toolbar-panel {
+  display: none !important;
+}
+
+.pip-standalone .toolbar-tabs {
+  display: none !important;
+}
+
+.pip-standalone .toolbar-search-row {
+  display: none !important;
+}
+
+.pip-standalone .compact-activity-panel {
+  display: none !important;
+}
+
+.pip-standalone .shell-layout {
+  grid-template-columns: 1fr !important;
+  height: 100vh;
+  min-height: 100vh;
+  gap: 0;
+}
+
+.pip-standalone .main-panel {
+  border: none !important;
+  border-left: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+  background: var(--bg, #fafafa);
+}
+
+.pip-standalone .workspace-panel,
+.pip-standalone .viewer-shell,
+.pip-standalone .viewer-content-shell,
+.pip-standalone .viewer-console {
+  background: var(--bg, #fafafa) !important;
+}
+
+.pip-standalone .workspace-panel,
+.pip-standalone .viewer-shell,
+.pip-standalone .viewer-content-shell {
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+  padding: 0;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+}
+
+.pip-standalone .viewer-content-shell {
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  background: var(--bg, #fafafa);
+  box-shadow: none;
+}
+
+.pip-standalone .viewer-empty-state {
+  min-height: 100%;
+  border: none;
+  border-radius: 0;
+  background: var(--bg, #fafafa);
+  color: var(--ink-muted, #8f8f8f);
+}
+
+.pip-standalone .viewer-empty-state strong {
+  color: var(--ink, #171717);
+}
+
+.pip-standalone .viewer-console,
+.pip-standalone .console-block {
+  border: none;
+  border-radius: 0;
+}
+
+.pip-terminal-standalone .main-panel-terminal-standalone {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100vh;
+  /* 2026-10-28：background 简写会清掉 background-image（纹理），改分写。
+     这是独立终端窗的最外层容器，纹理必须从它开始就铺上，
+     否则内层即便写了 image 也会被这层的简写先重置掉。 */
+  background-color: var(--terminal-background, var(--shell));
+  background-image: var(--terminal-texture-image, none);
+  background-size: var(--terminal-texture-size, auto);
+  overflow: hidden;
+}
+
+.pip-terminal-standalone .terminal-bottom-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  max-height: none;
+  min-height: 0;
+  border: none;
+}
+
+.terminal-bottom-panel-standalone {
+  flex: 1;
+  min-height: 0;
+}
+
+.terminal-panel-bar-standalone {
+  display: grid;
+  /* 跨平台统一两列（2026-10-24 用户反馈「wind 的小窗样式也有问题」）：
+     原基础规则是三列 `88px minmax(0,1fr) auto`，第一列 88px 本是给 macOS
+     红绿灯预留的安全区 —— 但 DOM 里并没有 safearea 元素（只有 title /
+     spacer / actions 三个），且只有 macOS 才把列覆盖成两列。
+     结果 Windows 走基础规则：标题被塞进 88px 窄列、超出即省略号截断。
+     现两列对所有平台生效，macOS 的 88px 让位改由 padding-left 承担。 */
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 14px;
+  gap: 10px;
+  -webkit-app-region: drag;
+}
+
+/* 两列网格下必须隐藏 spacer（2026-10-24）：DOM 始终渲染
+   title / spacer / actions 三个子元素，若 spacer 仍参与布局，
+   第三个元素会被挤到第二行、头部高度翻倍。原三列时它正好占满中间列。 */
+.terminal-panel-bar-standalone .terminal-panel-bar-spacer {
+  display: none;
+}
+
+.electron-macos-immersive .terminal-panel-bar-standalone {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  row-gap: 8px;
+  padding-top: 10px;
+  padding-left: 88px;
+}
+
+.pip-terminal-standalone .terminal-panel-bar,
+.pip-terminal-standalone .terminal-panel-bar-standalone {
+  border-bottom: none;
+  box-shadow: none;
+}
+
+.electron-macos-immersive .terminal-panel-bar-standalone .terminal-panel-bar-safearea {
+  display: none;
+}
+
+.terminal-panel-bar-safearea {
+  min-width: 0;
+  min-height: 1px;
+}
+
+.terminal-panel-bar-title {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+  justify-items: center;
+  text-align: center;
+}
+
+.electron-macos-immersive .terminal-panel-bar-standalone .terminal-panel-bar-title {
+  justify-items: start;
+  text-align: left;
+  align-self: start;
+}
+
+.terminal-panel-bar-title strong {
+  max-width: 100%;
+  /* 跟随 UI 主题主文字色（2026-10-19）：原写死 rgba(255,255,255,.94)。
+     独立窗 bar 背景 = --panel（浅色 chrome，与嵌入态一致），文字必须用同源
+     的深色 ink；此前写死白色 → 浅色主题/浅色方案下白底白字不可读。
+     回退值保留原白色系，深色主题观感不变。 */
+  color: var(--ink, rgba(255, 255, 255, 0.94));
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.electron-macos-immersive .terminal-panel-bar-standalone .terminal-panel-bar-title strong {
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.terminal-panel-bar-title span {
+  max-width: 100%;
+  /* 次级文字：UI 主题弱化色，与嵌入态 .terminal-panel-bar-info 同源 */
+  color: var(--ink-muted, rgba(184, 198, 215, 0.76));
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.terminal-standalone-connection-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 8px;
+  background: var(--terminal-background, var(--shell));
+  color: rgba(184, 198, 215, 0.76);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+}
+
+.terminal-panel-bar-status {
+  /* 跟随 UI 主题（2026-10-19）：原写死青蓝 rgba(126,200,227,.9) 属「终端恒深色」
+     时代的配色。独立窗 bar 已是浅色 chrome（--panel），状态文字改用主题弱化色，
+     与嵌入态 .terminal-panel-bar-info 同源。 */
+  color: var(--ink-soft, rgba(126, 200, 227, 0.9)) !important;
+}
+
+.terminal-panel-bar-standalone .terminal-panel-bar-actions {
+  -webkit-app-region: no-drag;
+}
+
+.electron-macos-immersive .terminal-panel-bar-standalone .terminal-panel-bar-actions {
+  justify-self: end;
+  align-self: start;
+}
+
+.terminal-panel-bar-standalone .terminal-panel-bar-actions button {
+  min-height: 32px;
+  border-radius: 999px;
+}
+
+.pip-terminal-standalone .terminal-body-slot,
+.pip-terminal-standalone .terminal-panel-body,
+.pip-terminal-standalone .xterm-container {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.pip-terminal-standalone .terminal-body-slot,
+.pip-terminal-standalone .terminal-panel-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.pip-terminal-standalone .xterm-container {
+  padding: 4px 10px;
+  overflow: hidden;
+}
+
+.pip-terminal-standalone .terminal-panel-body {
+  /* 2026-10-28 修复「独立终端窗背景图/纹理不生效」：原先用 background 简写，
+     会把 background-image 重置为 none，清掉上层注入的纹理变量。
+     改分写：底色兜底 + 纹理图/尺寸消费变量（与主视图一致）。 */
+  background-color: var(--terminal-background, var(--shell));
+  background-image: var(--terminal-texture-image, none);
+  background-size: var(--terminal-texture-size, auto);
+}
+
+.pip-terminal-standalone .terminal-body-slot {
+  overflow: hidden;
+}
+
+.pip-viewer-root,
+.pip-viewer-wrap,
+.pip-standalone .workspace-panel,
+.pip-standalone .viewer-shell,
+.pip-standalone .viewer-content-shell {
+  width: 100%;
+  min-width: 0;
+}
+
+.pip-terminal-root {
+  display: flex;
+  flex-direction: column;
+  /* 全尺寸：PiP 窗口 body 下铺满视口（width 100% + height 100vh） */
+  width: 100%;
+  height: 100vh;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--terminal-background, var(--shell, #0a0a0a));
+}
+
+/* 搬迁目标 .terminal-main-shell 在 PiP 包裹层内纵向撑满（修复小窗内 xterm 只占左侧一条） */
+.pip-terminal-root .terminal-main-shell {
+  flex: 1 1 0%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pip-terminal-root .terminal-panel-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.pip-terminal-root .xterm-container {
+  height: 100%;
+}
+
+.terminal-body-slot {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.selection-copy-menu,
+.terminal-sel-menu {
+  position: absolute;
+  z-index: 200;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  background: rgba(245, 247, 250, 0.96);
+  border: 1px solid rgba(208, 216, 226, 0.92);
+  border-radius: var(--r-l);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+  transform: translateY(-100%) translateY(-8px);
+  pointer-events: auto;
+}
+
+.selection-copy-menu button,
+.terminal-sel-menu button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-s);
+  background: rgba(15, 23, 42, 0.06);
+  color: #333 !important;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.selection-copy-menu button svg,
+.terminal-sel-menu button svg {
+  display: block;
+  stroke: currentColor !important;
+  color: inherit !important;
+  opacity: 1;
+}
+
+.selection-copy-menu button:hover,
+.terminal-sel-menu button:hover {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+/* ---- 原型 S11 .pip .ph：小窗头部 1:1（live 图标 + 文件名 + LIVE 徽标 + 回主窗 + 关闭） ---- */
+.viewer-pip-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  min-height: 34px;
+}
+.viewer-pip-header .pip-header-live-icon {
+  flex: none;
+  color: var(--green-dot, #22c55e);
+}
+.viewer-pip-header .pip-header-name {
+  /* 文件名不再独占弹性空间：原 flex:1 把状态徽标顶到最右端，中间留出大片空白。
+     改为内容宽（可收缩省略号），文件名与状态徽标左对齐成组；
+     右侧按钮（回主窗/关闭）由 .pip-header-spacer 的 auto 弹性推到右端。 */
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--fs-xs, 12px);
+  font-weight: 600;
+  color: var(--ink, #171717);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 有右侧按钮时：把按钮组推到右端，文件名+状态留在左侧成组。
+   无按钮（浏览器 Document PiP 由 Chrome 供框）时不留空档，整条左对齐。 */
+.viewer-pip-header .liveb {
+  flex: none;
+  padding: 0 7px;
+}
+.viewer-pip-header .pip-header-spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.viewer-pip-header .ghost-button.icon-button {
+  flex: none;
+  width: 24px;
+  min-width: 24px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--r-s, 6px);
+  -webkit-app-region: no-drag;
+}

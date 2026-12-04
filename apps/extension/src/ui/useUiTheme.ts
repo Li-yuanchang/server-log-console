@@ -6,6 +6,7 @@ import { TERMINAL_BACKDROPS, type TerminalBackdrop } from "./semantic-tokens.js"
 
 export type UiDensity = "compact" | "comfortable";
 export type UiMotionMode = "normal" | "reduced";
+export type AiSpriteStyle = "fireball" | "null-signal" | "bsod";
 export type UiFontFamily = "geist" | "pingfang" | "microsoft-yahei" | "simsun" | "system";
 /** S14：等宽字体族选项（日志 / 终端共用枚举，可各自独立选择） */
 export type MonoFontFamily = "geist-mono" | "sf-mono" | "menlo" | "consolas" | "system-mono";
@@ -227,8 +228,8 @@ export const TERMINAL_SCHEMES: TerminalColorScheme[] = [
       brightBlack: "#4a4a4a", brightRed: "#fca5a5", brightGreen: "#bef264", brightYellow: "#fcd34d", brightBlue: "#93c5fd", brightMagenta: "#d8b4fe", brightCyan: "#67e8f9", brightWhite: "#f5f5f5" },
     logSurface: { background: "#ffffff", foreground: "#171717", muted: "#8a8a8a", line: "#e5e5e5", error: "#b91c1c", warning: "#92400e", exception: "#b45309", fatal: "#7c3aed" } },
 
-  { id: "moss", name: "墨绿护眼", desc: "深墨绿底 · 夜间排障眼睛最省力", grad: ["#0d1512", "#8fe3a8", "#ffce6b", "#ff8a80"],
-    theme: { background: "#0d1512", foreground: "#cde0d4", cursor: "#cde0d4", cursorAccent: "#0d1512", selectionBackground: "#2d6b52",
+  { id: "moss", name: "墨绿护眼", desc: "深墨绿底 · 夜间排障眼睛最省力", grad: ["#19251f", "#8fe3a8", "#ffce6b", "#ff8a80"],
+    theme: { background: "#19251f", foreground: "#d0ded3", cursor: "#d0ded3", cursorAccent: "#19251f", selectionBackground: "#2d6b52",
       black: "#14201b", red: "#ff8a80", green: "#8fe3a8", yellow: "#ffce6b", blue: "#6db3d8", magenta: "#b39ddb", cyan: "#6ee7d0", white: "#cde0d4",
       brightBlack: "#3d5048", brightRed: "#ffa89f", brightGreen: "#a8f0bc", brightYellow: "#ffdf9f", brightBlue: "#8ecbe8", brightMagenta: "#c8b6e8", brightCyan: "#8ff0dd", brightWhite: "#e8f5ec" },
     logSurface: { background: "#f4f8f4", foreground: "#15261b", muted: "#68806f", line: "#d5e3d8", error: "#a83232", warning: "#8a6a12", exception: "#b45309", fatal: "#6d28d9" } },
@@ -338,6 +339,8 @@ export type UiThemeAPI = {
   setTerminalFontFamily: (family: MonoFontFamily) => void;
   motionMode: UiMotionMode;
   setMotionMode: (mode: UiMotionMode) => void;
+  aiSpriteStyle: AiSpriteStyle;
+  setAiSpriteStyle: (style: AiSpriteStyle) => void;
   dynamicBackground: boolean;
   setDynamicBackground: (value: boolean) => void;
   watermarkEnabled: boolean;
@@ -370,23 +373,27 @@ const DEFAULT_UI_IMG_OVERLAY = 30;
 const DEFAULT_UI_IMG_BLUR = 6;
 const DEFAULT_UI_FONT_FAMILY: UiFontFamily = "geist";
 const DEFAULT_LOG_FONT_SIZE = 12;
-/* 终端默认字号：原型 .term 为 11px，用户确认过小 → 14px（可在设置中心调整） */
+/* 终端独立于界面字号，大面积工作区以 14px 保证阅读舒适。 */
 const DEFAULT_TERMINAL_FONT_SIZE = 14;
 /* 终端行高 / 光标（参考 VRC「控制台外观」）。
-   ⚠️ 行高默认值 2026-10-19 由 1.8 → 1.2，与 VRC 对齐（用户反馈「终端字体很小」）：
-   xterm 的 lineHeight 是「行高 = 字号 × 倍率」（默认 1.0）。旧值 1.8 让每行
-   高达字号的 1.8 倍，字只占行高 55%，视觉上又小又稀；1.2 让字占 83%，
-   同样 14px 字号看起来明显更饱满。字号本身未动（SLC 14px 已大于 VRC 13px）。 */
-const DEFAULT_TERMINAL_LINE_HEIGHT = 1.2;
+   xterm 的 lineHeight 是「行高 = 字号 × 倍率」；默认 1.3 给密集输出留一点行间距。 */
+const DEFAULT_TERMINAL_LINE_HEIGHT = 1.3;
 const DEFAULT_TERMINAL_CURSOR_STYLE: TerminalCursorStyle = "bar";
 const DEFAULT_TERMINAL_CURSOR_BLINK = true;
+function shouldRefreshTerminalReadingDefaults(): boolean {
+  return readLocalStorageValue("terminal-font-size-migrated-14-readable") !== "1"
+    && readLocalStorageValue("terminal-font-size-migrated-12") === "1"
+    && readLocalStorageValue("terminal-font-size") === "12"
+    && readLocalStorageValue("terminal-line-height") === "120";
+}
 /* 界面字号（= --fs-base 梯度基准）：设置中心可调，联动全部 --fs-* token */
-const DEFAULT_UI_FONT_SIZE = 14;
+const DEFAULT_UI_FONT_SIZE = 12;
 
 /**
  * 界面字号 → 全套 --fs-* 梯度。
- * 现行 7 档（base=14）：2xs 11 / xs 12 / sm 13 / base 14 / md 15 / lg 16 / xl 18，
- * 即 base-3 / -2 / -1 / 0 / +1 / +2 / +4（title 兼容旧引用 = md）。
+ * 现行 7 档（默认 base=12）：2xs 11 / xs 12 / sm 12 / base 12 / md 13 / lg 14 / xl 16。
+ * 较大的自定义字号按 base-3 / -2 / -1 / 0 / +1 / +2 / +4 递增，
+ * 小字号档保持 11 / 12px 下限（title 兼容旧引用 = md）。
  * 用户改界面字号时整条梯度随动，保持层级关系不变。
  */
 export function uiFontSizeVars(size: number): Record<string, string> {
@@ -412,6 +419,7 @@ const DEFAULT_WATERMARK_TEMPLATE = "{用户} · {主机} · {时间} 内部资�
 const DEFAULT_WATERMARK_OPACITY = 5;
 const DEFAULT_WATERMARK_SCOPE: UiWatermarkScope = "content";
 const DEFAULT_DYNAMIC_BACKGROUND = false;
+const DEFAULT_AI_SPRITE_STYLE: AiSpriteStyle = "fireball";
 
 /** S14：等宽字体族枚举 → 实际字体栈。日志区与终端共用映射，保证字形一致。 */
 export function monoFontFamilyValue(value: MonoFontFamily): string {
@@ -556,6 +564,8 @@ export function useUiTheme(): UiThemeAPI {
     return readStoredNumber("log-font-size", DEFAULT_LOG_FONT_SIZE, 11, 16);
   });
   const [terminalFontSize, setTerminalFontSize] = useState(() => {
+    // 上版写入的 12px + 1.20 组合升级到更易读的默认值。
+    if (shouldRefreshTerminalReadingDefaults()) return DEFAULT_TERMINAL_FONT_SIZE;
     return readStoredNumber("terminal-font-size", DEFAULT_TERMINAL_FONT_SIZE, 11, 18);
   });
   /* 终端行高（1.0~2.4）。2026-10-19：默认值 1.8 → 1.2（对齐 VRC，解决字显小）。
@@ -566,6 +576,8 @@ export function useUiTheme(): UiThemeAPI {
     const stored = readStoredNumber("terminal-line-height", DEFAULT_TERMINAL_LINE_HEIGHT * 100, 100, 240);
     const migrated = readLocalStorageValue("terminal-line-height-migrated") === "1";
     if (!migrated && stored === 180) return DEFAULT_TERMINAL_LINE_HEIGHT;
+    if (readLocalStorageValue("terminal-line-height-migrated-130") !== "1"
+      && shouldRefreshTerminalReadingDefaults()) return DEFAULT_TERMINAL_LINE_HEIGHT;
     return stored / 100;
   });
   /* 背景纹理已退役（2026-11-12）：localStorage 里残留的
@@ -631,6 +643,11 @@ export function useUiTheme(): UiThemeAPI {
   });
   const [motionMode, setMotionMode] = useState<UiMotionMode>(() => {
     return readLocalStorageValue("ui-motion-mode") === "reduced" ? "reduced" : DEFAULT_MOTION_MODE;
+  });
+  const [aiSpriteStyle, setAiSpriteStyle] = useState<AiSpriteStyle>(() => {
+    const stored = readLocalStorageValue("ai-sprite-style");
+    return stored === "fireball" || stored === "null-signal" || stored === "bsod"
+      ? stored as AiSpriteStyle : DEFAULT_AI_SPRITE_STYLE;
   });
   const [dynamicBackground, setDynamicBackground] = useState(() => {
     return readLocalStorageValue("ui-dynamic-background") === "on";
@@ -733,12 +750,15 @@ export function useUiTheme(): UiThemeAPI {
 
   useEffect(() => {
     persistLocalStorageValue("terminal-font-size", String(terminalFontSize));
+    persistLocalStorageValue("terminal-font-size-migrated-12", "1");
+    persistLocalStorageValue("terminal-font-size-migrated-14-readable", "1");
   }, [terminalFontSize]);
 
   useEffect(() => {
     persistLocalStorageValue("terminal-line-height", String(Math.round(terminalLineHeight * 100)));
     /* 迁移标记：一旦写过值即视为已完成迁移，避免下次启动把用户手调的值又改掉 */
     persistLocalStorageValue("terminal-line-height-migrated", "1");
+    persistLocalStorageValue("terminal-line-height-migrated-130", "1");
   }, [terminalLineHeight]);
 
   useEffect(() => {
@@ -778,6 +798,10 @@ export function useUiTheme(): UiThemeAPI {
   useEffect(() => {
     persistLocalStorageValue("ui-motion-mode", motionMode);
   }, [motionMode]);
+
+  useEffect(() => {
+    persistLocalStorageValue("ai-sprite-style", aiSpriteStyle);
+  }, [aiSpriteStyle]);
 
   useEffect(() => {
     persistLocalStorageValue("ui-dynamic-background", dynamicBackground ? "on" : "off");
@@ -824,6 +848,7 @@ export function useUiTheme(): UiThemeAPI {
     setLogFontFamily(DEFAULT_MONO_FONT_FAMILY);
     setTerminalFontFamily(DEFAULT_MONO_FONT_FAMILY);
     setMotionMode(DEFAULT_MOTION_MODE);
+    setAiSpriteStyle(DEFAULT_AI_SPRITE_STYLE);
     setDynamicBackground(DEFAULT_DYNAMIC_BACKGROUND);
     setWatermarkEnabled(DEFAULT_WATERMARK_ENABLED);
     setWatermarkTemplate(DEFAULT_WATERMARK_TEMPLATE);
@@ -881,6 +906,8 @@ export function useUiTheme(): UiThemeAPI {
     setTerminalFontFamily,
     motionMode,
     setMotionMode,
+    aiSpriteStyle,
+    setAiSpriteStyle,
     dynamicBackground,
     setDynamicBackground,
     watermarkEnabled,

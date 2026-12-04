@@ -1,12 +1,13 @@
 {
   "name": "@server-log-console/electron",
-  "version": "0.3.337",
+  "version": "0.3.360",
   "description": "Server Log Console desktop app",
   "author": "lyc",
   "private": true,
   "main": "main.cjs",
   "dependencies": {
-    "electron-updater": "^6.6.2"
+    "electron-updater": "^6.6.2",
+    "js-yaml": "^4.3.2"
   },
   "scripts": {
     "start": "node run-clean-electron-env.cjs electron .",

@@ -1,0 +1,315 @@
+/* ============================================================================
+   新增建议 · 组件视觉层（按钮 / 分段 / 输入 / 列表行 / 页签 / 标签）
+   - 只用正式系统已有变量（--accent / --panel / --line / --ink…），换主题自动跟随
+   - 全部挂在 body:not([data-sug='off']) 下：右下角开关切到隐藏即还原正式系统原样
+   - 前缀带 .app-shell 抬高特异性，避免被 theme-modern(-v2) 的多类选择器压掉
+   ============================================================================ */
+body:not([data-sug='off']) .app-shell {
+  --p-ease: cubic-bezier(.2, .7, .3, 1);
+  --p-dur: .18s;
+  --p-r-ctl: 9px;
+  --p-r-row: 10px;
+  --p-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  --p-lift: 0 1px 1px rgba(28, 30, 26, .04), 0 2px 6px -2px rgba(28, 30, 26, .10);
+  --p-lift-2: 0 2px 4px -1px rgba(28, 30, 26, .08), 0 8px 18px -6px rgba(28, 30, 26, .18);
+  /* 正式系统 styles-unify.css 用 `border-radius: var(--ctl-r) !important` 统一按钮/分段/搜索框圆角，
+     theme-modern-v2.css:93 还有一层 4px !important。直接改变量即可接管，不再叠 !important。 */
+  --ctl-r: var(--p-r-ctl);
+}
+/* 分段控件内层比外槽小一档，保持同心圆角（变量会继承给子按钮） */
+body:not([data-sug='off']) .app-shell :is(.toolbar-view-switch, .sidebar-tabs, .seg) { --ctl-r: 8px; }
+
+/* ---------- 0. 统一过渡与键盘焦点环 ---------- */
+body:not([data-sug='off']) .app-shell :is(button, .btn2, .ghost-button, .lp3-qrow, .server-item, .workspace-session-tab, .terminal-toolbar-button, .chip, .lp3-chip, .pill) {
+  transition: background-color var(--p-dur) var(--p-ease), color var(--p-dur) var(--p-ease),
+    border-color var(--p-dur) var(--p-ease), box-shadow var(--p-dur) var(--p-ease),
+    transform .12s var(--p-ease), opacity var(--p-dur) var(--p-ease);
+}
+body:not([data-sug='off']) .app-shell :is(button, .btn2, a):focus-visible {
+  outline: none;
+  box-shadow: var(--p-ring);
+}
+
+/* ---------- 1. 主按钮：渐变 + 内高光 + 悬浮抬起 + 按下回弹 ---------- */
+body:not([data-sug='off']) .app-shell .btn2 {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--p-r-ctl);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--p-lift);
+}
+body:not([data-sug='off']) .app-shell .btn2:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  color: var(--accent-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--p-lift-2);
+}
+body:not([data-sug='off']) .app-shell .btn2.btn2-pri {
+  border-color: color-mix(in srgb, var(--accent-strong) 80%, black);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, white), var(--accent-strong));
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 1px 2px rgba(28, 30, 26, .18),
+    0 6px 14px -6px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+body:not([data-sug='off']) .app-shell .btn2.btn2-pri:hover {
+  color: #fff;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 78%, white), var(--accent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .26), 0 2px 4px rgba(28, 30, 26, .18),
+    0 10px 22px -8px color-mix(in srgb, var(--accent) 80%, transparent);
+}
+body:not([data-sug='off']) .app-shell :is(.btn2, .ghost-button, .terminal-toolbar-button, .lp3-qrow .qact):active {
+  transform: translateY(0) scale(.96);
+}
+/* 主按钮旁的快捷键键帽：与按钮同高、实线更轻 */
+body:not([data-sug='off']) .app-shell .lp3-kbd {
+  height: 32px;
+  border-style: solid;
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--panel) 70%, transparent);
+  border-radius: var(--p-r-ctl);
+}
+
+/* ---------- 2. 图标按钮 / 工具栏按钮 ---------- */
+body:not([data-sug='off']) .app-shell .ghost-button.icon-button {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--p-r-ctl);
+}
+body:not([data-sug='off']) .app-shell :is(.ghost-button, .terminal-toolbar-button):hover {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+body:not([data-sug='off']) .app-shell .ghost-button.toolbar-action-button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: var(--p-lift);
+}
+body:not([data-sug='off']) .app-shell .ghost-button.toolbar-action-button.icon-button { width: 28px; padding: 0; }
+body:not([data-sug='off']) .app-shell .ghost-button.toolbar-live-on {
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  box-shadow: none;
+}
+/* LIVE 自带状态点，不再额外叠点；只给已有的点加呼吸光圈 */
+body:not([data-sug='off']) .app-shell .terminal-toolbar-button { border-radius: 8px; }
+
+/* ---------- 3. 分段控件：凹槽底 + 选中项浮起（视图切换 / 服务器·监控） ---------- */
+body:not([data-sug='off']) .app-shell :is(.toolbar-view-switch, .sidebar-tabs) {
+  padding: 3px;
+  gap: 2px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--ink) 5.5%, transparent);
+  box-shadow: inset 0 1px 2px rgba(28, 30, 26, .06);
+}
+body:not([data-sug='off']) .app-shell :is(.toolbar-view-switch, .sidebar-tabs) > button {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--ink-soft);
+}
+body:not([data-sug='off']) .app-shell :is(.toolbar-view-switch, .sidebar-tabs) > button:hover:not(.is-active):not(.on) {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+}
+body:not([data-sug='off']) .app-shell :is(.toolbar-view-switch > .is-active, .sidebar-tabs > .on) {
+  background: var(--panel);
+  color: var(--accent-strong);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(28, 30, 26, .10), 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+/* ---------- 4. 输入框：面板底 + 细边 + 聚焦光环 ---------- */
+body:not([data-sug='off']) .app-shell :is(.command-input, .fb-filter-input, .rt-filter-input, .sidebar-panel input[type='text'], .sidebar-panel input:not([type])) {
+  border-radius: var(--p-r-ctl);
+  transition: border-color var(--p-dur) var(--p-ease), box-shadow var(--p-dur) var(--p-ease), background-color var(--p-dur) var(--p-ease);
+}
+body:not([data-sug='off']) .app-shell :is(.command-input, .fb-filter-input, .rt-filter-input, .sidebar-panel input):focus,
+body:not([data-sug='off']) .app-shell :is(.command-input, .fb-filter-input, .rt-filter-input):focus-within {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--p-ring);
+  background-color: var(--panel);
+}
+
+/* ---------- 5. 列表行：服务器项 / 快捷连接 ---------- */
+body:not([data-sug='off']) .app-shell .server-item {
+  border-radius: var(--p-r-row);
+  position: relative;
+}
+body:not([data-sug='off']) .app-shell .server-item:hover {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+/* 正式系统的选中态挂在外层 .server-item-wrap-active 上 */
+/* 正式 theme-modern-v2.css:1463/2998 用 !important 写死「淡绿底 + 7px」，原型这里只能同样 !important、
+   靠更高特异性（0,4,1 > 0,3,0）接管；开关关掉即回到正式样式 */
+body:not([data-sug='off']) .app-shell .server-item-wrap { border-radius: var(--p-r-row); }
+body:not([data-sug='off']) .app-shell .server-item-wrap-active,
+body:not([data-sug='off']) .app-shell .server-list .server-item-wrap-active,
+body:not([data-sug='off']) .app-shell .server-item-wrap-active:hover {
+  background: var(--panel) !important;
+  border-radius: var(--p-r-row) !important;
+  box-shadow: var(--p-lift-2), 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent) !important;
+}
+body:not([data-sug='off']) .app-shell .server-item-wrap-active .server-item { background: transparent; }
+body:not([data-sug='off']) .app-shell .server-item-wrap-active .server-item::before {
+  content: '';
+  position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+/* 快捷连接：整组收进一张卡片；行圆角化后，原 border-top 分隔线会跟着弯，
+   改为左右内缩的伪元素细线，悬停行及其下一行的线隐藏，避免线穿过圆角底色 */
+body:not([data-sug='off']) .app-shell .lp3-qlist {
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  box-shadow: var(--p-lift);
+}
+body:not([data-sug='off']) .app-shell .lp3-qrow {
+  position: relative;
+  height: 34px;
+  border-radius: 8px;
+}
+body:not([data-sug='off']) .app-shell .lp3-qrow + .lp3-qrow { border-top: 0; }
+body:not([data-sug='off']) .app-shell :is(.lp3-qrow, .lp3-qall) + .lp3-qrow::before,
+body:not([data-sug='off']) .app-shell .lp3-qrow + .lp3-qall::before {
+  content: ''; position: absolute; left: 12px; right: 12px; top: 0; height: 1px;
+  background: var(--line); transition: opacity var(--p-dur) var(--p-ease);
+}
+body:not([data-sug='off']) .app-shell .lp3-qall { position: relative; border-radius: 8px; margin-top: 0; }
+body:not([data-sug='off']) .app-shell :is(.lp3-qrow, .lp3-qall):hover::before,
+body:not([data-sug='off']) .app-shell :is(.lp3-qrow, .lp3-qall):hover + :is(.lp3-qrow, .lp3-qall)::before { opacity: 0; }
+body:not([data-sug='off']) .app-shell .lp3-qrow:hover {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+/* 「连接」由纯文字改成悬停才显形的小胶囊按钮 */
+body:not([data-sug='off']) .app-shell .lp3-qrow .qact {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  transition: background-color var(--p-dur) var(--p-ease), color var(--p-dur) var(--p-ease), border-color var(--p-dur) var(--p-ease);
+}
+body:not([data-sug='off']) .app-shell .lp3-qrow:hover .qact {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* ---------- 6. 会话页签 ---------- */
+body:not([data-sug='off']) .app-shell .workspace-session-tab {
+  border-radius: var(--p-r-ctl);
+}
+/* 正式 theme-modern-v2.css:531/3622 同样 !important（淡绿底 + 6px + 无阴影），原型同法接管 */
+body:not([data-sug='off']) .app-shell .workspace-session-tab:not(.workspace-session-tab-active):hover {
+  background: color-mix(in srgb, var(--ink) 5%, transparent) !important;
+  border-radius: var(--p-r-ctl) !important;
+}
+body:not([data-sug='off']) .app-shell .workspace-session-tab-active,
+body:not([data-sug='off']) .app-shell .workspace-session-tab-active:hover:not(:disabled) {
+  background: var(--panel) !important;
+  border-radius: var(--p-r-ctl) !important;
+  box-shadow: var(--p-lift), 0 0 0 1px color-mix(in srgb, var(--line) 85%, transparent) !important;
+}
+/* 正式 .workspace-session-strip 有 margin-top:-6px，页签顶端落在 -1px；原样时页签无边框看不出，
+   浮起后上沿被裁 1px —— 收到 -2px 让整枚页签可见 */
+body:not([data-sug='off']) .app-shell .workspace-session-strip { margin-top: -2px; }
+/* 选中页签底部一道主色短线，表明「当前会话」 */
+body:not([data-sug='off']) .app-shell .workspace-session-tab-active { position: relative; }
+body:not([data-sug='off']) .app-shell .workspace-session-tab-active::after {
+  content: ''; position: absolute; left: 14px; right: 14px; bottom: 3px; height: 2px;
+  border-radius: 2px; background: var(--accent); pointer-events: none;
+}
+body:not([data-sug='off']) .app-shell .workspace-session-tab-close { opacity: .55; }
+body:not([data-sug='off']) .app-shell .workspace-session-tab:hover .workspace-session-tab-close { opacity: 1; }
+/* 关闭 X 同时带 .ghost-button.icon-button，被上方 30px/9px 图标钮规则撑回 28px ——
+   这里以更高特异性复原正式的 18×18 悬浮覆盖钮（定位/红色悬停沿用正式） */
+body:not([data-sug='off']) .app-shell .workspace-session-tab .workspace-session-tab-close.ghost-button.icon-button {
+  width: 18px; height: 18px; min-width: 18px; min-height: 18px; max-height: 18px;
+  padding: 0; transform: none;
+  /* styles-unify.css 对 .ghost-button 是 border-radius: var(--ctl-r) !important —— 同前法改变量接管 */
+  --ctl-r: 5px; border-radius: 5px;
+}
+/* ＋ 原被 flex-grow:1 的页签容器推到窗口最右，像孤立按钮；改为容器不抢剩余空间（仍可收缩、横向滚动），
+   ＋ 紧跟在最后一枚页签之后，同浏览器页签 */
+body:not([data-sug='off']) .app-shell .workspace-session-strip > .workspace-session-tabs-shell {
+  flex: 0 1 auto;
+  width: auto;          /* 正式 styles-terminal-workspace.css:220 width:100% 会让 flex-basis:auto 仍撑满 */
+  min-width: 0;
+}
+body:not([data-sug='off']) .app-shell .workspace-session-tabs-shell > .workspace-session-tabs {
+  flex: 0 1 auto;       /* 正式 flex:1 1 0% —— 内层同样不抢剩余空间，超出时仍可横向滚动 */
+  min-width: 0;
+}
+/* 新建会话 ＋：24px/6px → 26px/8px，与终端工具条图标钮同刻度；悬停给主色淡底 */
+body:not([data-sug='off']) .app-shell .workspace-session-add {
+  width: 26px; height: 26px; margin-left: 4px; border-radius: 8px;
+  transition: background-color var(--p-dur) var(--p-ease), color var(--p-dur) var(--p-ease);
+}
+body:not([data-sug='off']) .app-shell .workspace-session-add:hover {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--accent-strong);
+}
+body:not([data-sug='off']) .app-shell .workspace-session-add:focus-visible { outline: none; box-shadow: var(--p-ring); }
+
+/* ---------- 6b. 文件目录行 / 目录树：圆角悬停、选中左侧主色条 ---------- */
+body:not([data-sug='off']) .app-shell .file-row {
+  border-radius: 8px;
+  transition: background-color var(--p-dur) var(--p-ease), box-shadow var(--p-dur) var(--p-ease);
+}
+/* 正式行用 border-bottom 画分隔线（原 4px 圆角）；放大圆角后底边会两端上翘。
+   改为透明边框 + 背景层画一条左右各缩 10px 的直线；悬停/选中改写 background 时分隔线自然消失 */
+body:not([data-sug='off']) .app-shell :is(.file-table, .file-list, .browser-column) .file-row,
+body:not([data-sug='off']) .app-shell .file-row {
+  border-color: transparent;
+  background-image: linear-gradient(color-mix(in srgb, var(--ink) 8%, transparent), color-mix(in srgb, var(--ink) 8%, transparent));
+  background-size: calc(100% - 20px) 1px;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+}
+body:not([data-sug='off']) .app-shell .file-row:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+body:not([data-sug='off']) .app-shell :is(.file-row-active, .file-row-selected) {
+  position: relative;
+  background: var(--panel);
+  box-shadow: var(--p-lift), 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+/* 分隔线规则特异性 (0,4,1) 高于上面的选中规则，这里同级补一刀去掉选中行的分隔线 */
+body:not([data-sug='off']) .app-shell :is(.file-table, .file-list, .browser-column) :is(.file-row-active, .file-row-selected) {
+  background-image: none;
+}
+body:not([data-sug='off']) .app-shell :is(.file-row-active, .file-row-selected)::before {
+  content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px;
+  border-radius: 0 3px 3px 0; background: var(--accent); pointer-events: none;
+}
+body:not([data-sug='off']) .app-shell .tree-row { border-radius: 7px; transition: background-color var(--p-dur) var(--p-ease); }
+body:not([data-sug='off']) .app-shell .tree-row:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+body:not([data-sug='off']) .app-shell .tree-row:has(.tree-tn.is-active, .tree-tn.on, .tree-tn.active) {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+/* ---------- 7. 标签 / 徽标：统一胶囊 ---------- */
+body:not([data-sug='off']) .app-shell :is(.chip, .lp3-chip, .pill, .lp3-last) {
+  border-radius: 999px;
+}
+
+/* ---------- 8. 卡片：数码屏概览略加层次 ---------- */
+body:not([data-sug='off']) .app-shell .lp3-aside.lcd {
+  border-radius: 14px;
+  box-shadow: var(--p-lift-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:not([data-sug='off']) .app-shell * { transition: none !important; animation: none !important; }
+  body:not([data-sug='off']) .app-shell :is(.btn2, .ghost-button):is(:hover, :active) { transform: none !important; }
+}

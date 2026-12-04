@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang='zh-CN'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>多节点 · Server Log Console</title>
+<link rel='stylesheet' href='tokens.css'>
+<link rel='stylesheet' href='base.css'>
+<style>
+@layer features {
+  .mu-group { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-2); font-size: var(--fs-xs); font-weight: var(--fw-s); color: var(--ink-3); cursor: pointer; }
+  .mu-group input, .mu-srv input { accent-color: var(--accent); margin: 0; }
+  .mu-group[aria-disabled='true'] { cursor: not-allowed; }
+  .mu-srv { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--h-row); padding: 0 var(--sp-2); border-radius: var(--r-m); color: var(--ink-2); cursor: pointer; min-width: 0; }
+  .mu-srv:hover { background: var(--surface-2); color: var(--ink); }
+  .mu-srv[aria-disabled='true'] { cursor: not-allowed; color: var(--ink-4); }
+  .mu-srv[aria-disabled='true']:hover { background: transparent; }
+  .mu-srv .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mu-srv .host { margin-left: auto; font-size: var(--fs-xs); color: var(--ink-4); font-family: var(--font-mono); white-space: nowrap; }
+  .mu-srv-reason { display: flex; padding: 0 var(--sp-2) var(--sp-1) 30px; }
+  .mu-tabs .chip { align-self: center; margin-right: var(--sp-1); }
+  .mu-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .mu-bar { gap: var(--sp-2); overflow-x: auto; scrollbar-width: none; }
+  .mu-path { width: 260px; flex: none; }
+  .mu-filter { width: 220px; flex: none; }
+  .mu-sel { width: 160px; height: var(--h-ctl-s); flex: none; font-size: var(--fs-s); }
+  .mu-sel-s { width: 96px; height: var(--h-ctl-s); font-size: var(--fs-s); }
+  .btn[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
+  .mu-wall { flex: 1; min-height: 0; display: grid; gap: 1px; background: var(--line); grid-auto-rows: minmax(0, 1fr); }
+  .mu-wall[data-layout='2'], .mu-wall[data-layout='4'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mu-wall[data-layout='6'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mu-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--log-bg); }
+  .mu-pane-head { display: flex; align-items: center; gap: var(--sp-2); height: 32px; padding: 0 var(--sp-1) 0 var(--sp-3); border-bottom: 1px solid var(--line); background: var(--surface); font-size: var(--fs-s); min-width: 0; flex: none; }
+  .mu-pane-name { font-weight: var(--fw-m); white-space: nowrap; }
+  .mu-pane-path { font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .mu-pane-body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-1) 0; font-family: var(--font-mono); font-size: var(--fs-s); line-height: 18px; }
+  .mu-pane-ph { background: var(--bg); }
+  .mu-pane-ph .empty { padding: var(--sp-4); font-size: var(--fs-s); }
+  .mu-line { padding: 0 var(--sp-3); white-space: pre; }
+  .mu-line.e { background: var(--log-row-err); }
+  .mu-line.w { background: var(--log-row-warn); }
+  .mu-line .t { color: var(--ink-4); margin-right: var(--sp-2); }
+  .mu-line mark { background: var(--log-hit); color: inherit; border-radius: 2px; }
+  .mu-none { padding: var(--sp-3); color: var(--ink-4); font-family: var(--font-ui); }
+  .mu-body { flex: 1; min-height: 0; overflow: auto; }
+  .mu-wrap { width: 100%; max-width: 1280px; margin: 0 auto; padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); }
+  .mu-targets { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; }
+  .mu-will { display: grid; gap: var(--sp-1); }
+  .mu-will .mu-targets { justify-content: flex-start; gap: var(--sp-1); }
+  .mu-will .chip .mono { font-size: var(--fs-xs); }
+  .mu-ghead { display: flex; align-items: center; gap: var(--sp-1); }
+  .mu-ghead .mu-group { flex: 1; min-width: 0; }
+  .tbl-wrap { overflow-x: auto; }
+  .mu-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+  .mu-danger { color: var(--err); }
+  .mu-danger[hidden] { display: none; }
+  .mu-recent .chip { cursor: pointer; }
+  .mu-recent .chip:hover { color: var(--ink); border-color: var(--line-strong); }
+  .mu-res-bar { gap: var(--sp-2); }
+  .mu-res-cmd { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-s); }
+  .mu-res-grid { display: grid; gap: var(--sp-3); }
+  .mu-res-grid[data-view='cols'] { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  .mu-res-grid[data-view='list'] { grid-template-columns: minmax(0, 1fr); }
+  .mu-res { min-width: 0; overflow: hidden; }
+  .mu-res[data-fail='true'] { border-color: var(--err-line); }
+  .mu-res[data-fail='true'] .mu-res-head { background: var(--err-soft); }
+  .mu-res-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); cursor: pointer; min-width: 0; }
+  .mu-res-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-m); }
+  .mu-res pre { margin: 0; padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--line); font-family: var(--font-mono); font-size: var(--fs-s); background: var(--surface-2); color: var(--ink); overflow: auto; max-height: 220px; white-space: pre; }
+  .mu-res[data-open='false'] pre { display: none; }
+  .mu-confirm-list { display: grid; gap: 4px; margin-top: var(--sp-2); font-size: var(--fs-s); }
+  .mu-skel { height: 320px; border-radius: var(--r-l); }
+  .mu-diff-card { overflow: hidden; }
+  .mu-diff { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); font-family: var(--font-mono); font-size: var(--fs-s); line-height: 20px; }
+  .mu-side { min-width: 0; overflow-x: auto; }
+  .mu-side + .mu-side { border-left: 1px solid var(--line); }
+  .mu-side .side-head { gap: var(--sp-2); height: var(--h-row); padding: 0 var(--sp-3); background: var(--surface); border-bottom: 1px solid var(--line); font-family: var(--font-ui); font-weight: var(--fw-m); white-space: nowrap; }
+  .mu-dl { display: grid; grid-template-columns: 40px 16px minmax(0, 1fr); white-space: pre; min-width: max-content; }
+  .mu-dl .n { color: var(--log-gutter); text-align: right; padding-right: var(--sp-2); user-select: none; }
+  .mu-dl .s { color: var(--ink-4); }
+  .mu-dl.del { background: var(--err-soft); }
+  .mu-dl.del .s { color: var(--err); }
+  .mu-dl.add { background: var(--ok-soft); }
+  .mu-dl.add .s { color: var(--ok); }
+  .mu-dl.gap { background: var(--surface-2); }
+  .mu-dl.fold { background: var(--info-soft); color: var(--info); font-family: var(--font-ui); font-size: var(--fs-xs); }
+  @container app (max-width: 720px) {
+    .mu-wall[data-layout] { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 260px; overflow: auto; }
+    /* 窄屏：工具栏换行，路径与过滤框各占一行可用宽度，按钮不再被横向滚动藏起 */
+    .mu-bar { flex-wrap: wrap; height: auto; padding-top: var(--sp-2); padding-bottom: var(--sp-2); row-gap: var(--sp-2); overflow-x: visible; }
+    .mu-path, .mu-filter { width: auto; flex: 1 1 100%; }
+    .mu-sel { width: auto; flex: 1 1 0; min-width: 0; }
+    .mu-res-cmd { max-width: 100%; }
+    .mu-diff { grid-template-columns: minmax(0, 1fr); }
+    .mu-side + .mu-side { border-left: 0; border-top: 1px solid var(--line); }
+    .mu-wrap { padding: var(--sp-3); gap: var(--sp-3); }
+    .hide-narrow { display: none; }
+  }
+}
+</style>
+</head>
+<body>
+<script src='shell.js'></script>
+<script>
+const { $, $$, esc, icon, toast } = SLC;
+const NL = String.fromCharCode(10);
+const DOT = { ok: 'ok', warn: 'warn', hold: 'hold', err: 'err', connecting: 'info pulse' };
+const GROUPS = ['生产', '预发', '测试'];
+const SERVERS = [
+  { id: 's1', name: 'prod-api-01', group: '生产', host: '10.0.3.21', live: true },
+  { id: 's3', name: 'db-内网-03', group: '生产', host: '10.8.1.3', live: true },
+  { id: 'x2', name: 'gw-edge-01', group: '生产', host: '172.16.0.8', state: 'ok', latency: 22 },
+  { id: 'x1', name: 'staging-web-02', group: '预发', host: '10.0.5.12', state: 'ok', latency: 31 },
+  { id: 's2', name: '测试-127.122', group: '测试', host: '192.168.127.122', live: true },
+  { id: 'x3', name: '批处理-job-01', group: '测试', host: '10.0.7.30', state: 'err', reason: '凭证失效：认证被拒绝，请到设置中更新凭证' },
+];
+const RECENT = ['uptime', 'df -hP', 'free -m', 'tail -n 50 /app/logs/app.log | grep ERROR', 'systemctl status nginx --no-pager'];
+const LOADAVG = { s1: '2.20, 1.86, 1.71', s2: '3.40, 3.12, 2.95', x1: '0.42, 0.38, 0.40', x2: '0.88, 0.91, 0.87' };
+const TABS = [
+  { id: 'wall', icon: 'grid', label: '实时视墙' },
+  { id: 'record', icon: 'record', label: '批量录制' },
+  { id: 'batch', icon: 'terminal', label: '批量命令' },
+  { id: 'diff', icon: 'diff', label: '文件对比' },
+];
+const CONF_A = ['user  nginx;', 'worker_processes  auto;', 'error_log  /var/log/nginx/error.log warn;', 'pid        /run/nginx.pid;', '', 'events {', '    worker_connections  1024;', '}', '', 'http {', '    include       /etc/nginx/mime.types;', '    sendfile        on;', '    keepalive_timeout  65;', '    client_max_body_size 20m;', '', '    upstream api {', '        server 10.0.3.21:8080;', '        server 10.0.3.22:8080;', '    }', '', '    server {', '        listen 80;', '        location /api/ {', '            proxy_pass http://api;', '            proxy_read_timeout 30s;', '        }', '    }', '}'];
+const CONF_B = ['user  nginx;', 'worker_processes  auto;', 'error_log  /var/log/nginx/error.log warn;', 'pid        /run/nginx.pid;', '', 'events {', '    worker_connections  4096;', '}', '', 'http {', '    include       /etc/nginx/mime.types;', '    sendfile        on;', '    keepalive_timeout  75;', '    gzip            on;', '', '    upstream api {', '        server 10.0.3.21:8080;', '        server 10.0.3.22:8080;', '        server 10.0.3.23:8080;', '    }', '', '    server {', '        listen 80;', '        location /api/ {', '            proxy_pass http://api;', '            proxy_set_header X-Real-IP $remote_addr;', '            proxy_read_timeout 60s;', '        }', '    }', '}'];
+const LV = ['INFO', 'INFO', 'INFO', 'DEBUG', 'INFO', 'WARN', 'INFO', 'ERROR', 'INFO', 'DEBUG'];
+const MSG = {
+  INFO: ['GET /api/orders 200 12ms', 'POST /api/pay 200 88ms', 'cache hit ratio=0.93', 'user login uid=10086', 'scheduled job sync-stock finished in 840ms'],
+  DEBUG: ['pool active=12 idle=20', 'resolve upstream payment-gateway -> 10.0.4.7'],
+  WARN: ['slow query 1.8s on t_order', 'retry 1/3 calling payment-gateway', 'GC pause 320ms'],
+  ERROR: ['timeout calling payment-gateway after 3000ms', 'connection reset by peer', 'NullPointerException at OrderService.java:212'],
+};
+
+const load = (k, d) => { try { const v = localStorage.getItem('slc2:' + k); return v == null ? d : JSON.parse(v); } catch (err) { return d; } };
+const save = (k, v) => { try { localStorage.setItem('slc2:' + k, JSON.stringify(v)); } catch (err) { /* 忽略 */ } };
+const MU = { sel: new Set(load('multi-sel', ['s1', 's2', 'x2'])), tab: 'wall', layout: +load('multi-layout', 4) || 4, path: '/app/logs/app.log', filter: '', q: '', lines: {}, cnt: {}, paused: new Set(), wallTask: null, wallStopped: false, rec: null, batch: null, view: 'cols', cmd: '', timeout: 30, diff: null, diffOnly: false, dl: '', dr: '', dpath: '/etc/nginx/nginx.conf', sig: '', tsig: '' };
+const hash0 = location.hash.slice(1);
+if (TABS.some((t) => t.id === hash0)) MU.tab = hash0;
+
+/* ── 服务器状态 ── */
+function stateOf(x) {
+  if (!x.live) return { state: x.state, latency: x.latency };
+  const s = SLC.sessions.find((v) => v.id === x.id);
+  return s ? { state: s.state, latency: s.latency } : { state: 'ok', latency: 40 };
+}
+const usable = (x) => ['ok', 'warn'].includes(stateOf(x).state);
+function reasonOf(x) {
+  const st = stateOf(x).state;
+  if (st === 'hold') return '会话保留中，连接已中断，恢复后可勾选';
+  if (st === 'connecting') return '正在连接…';
+  return x.reason || '连接已断开，请先在会话中重连';
+}
+const targets = () => SERVERS.filter((x) => MU.sel.has(x.id) && usable(x));
+const byId = (id) => SERVERS.find((x) => x.id === id);
+const isDanger = (cmd) => !!SLC.riskOf(cmd);
+const disAttr = (cond, reason) => (cond ? ` aria-disabled='true' data-reason='${esc(reason)}'` : '');
+function setDis(el, dis, reason) { if (!el) return; if (dis) { el.setAttribute('aria-disabled', 'true'); el.dataset.reason = reason; } else { el.removeAttribute('aria-disabled'); delete el.dataset.reason; } }
+const fmtDur = (ms) => { const s = Math.floor(ms / 1000); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+const fmtBytes = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB');
+function download(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  toast(`已导出 ${name}`, 'ok');
+}
+function noTarget(what, need) {
+  need = need || 1;
+  return `<div class='empty'><div class='glyph'>${icon('server')}</div><h2>先选择目标服务器</h2><p>${what}需要在左侧勾选至少 ${need} 台可用的服务器。断线或凭证失效的服务器无法勾选，左侧会注明原因。</p><div class='row'><button class='btn primary' data-act='mu-all'>${icon('check', 's')}勾选全部可用</button><button class='btn ghost' data-act='mu-focus-q'>${icon('search', 's')}筛选服务器</button></div></div>`;
+}
+
+/* ── 上下文面板：目标服务器 ── */
+function renderList() {
+  const dropped = [];
+  SERVERS.forEach((x) => { if (MU.sel.has(x.id) && !usable(x)) { MU.sel.delete(x.id); dropped.push(x.name); } });
+  if (dropped.length) { save('multi-sel', [...MU.sel]); toast(`${dropped.join('、')} 已不可用，已移出目标`, 'warn'); }
+  const q = MU.q.trim().toLowerCase();
+  const html = GROUPS.map((g) => {
+    const all = SERVERS.filter((x) => x.group === g);
+    const list = all.filter((x) => !q || (x.name + ' ' + x.host).toLowerCase().includes(q));
+    if (!list.length) return '';
+    /* 分组复选框只作用于“当前筛选下可见的可用节点”；筛选隐藏了部分节点时，另给出显式的「选整组」 */
+    const avail = all.filter(usable);
+    const vis = list.filter(usable);
+    const on = avail.filter((x) => MU.sel.has(x.id)).length;
+    const vOn = vis.filter((x) => MU.sel.has(x.id)).length;
+    const hidden = avail.length - vis.length;
+    const head = `<div class='mu-ghead'><label class='mu-group'${disAttr(!vis.length, hidden ? '筛选结果中没有可用的服务器' : '该分组没有可用的服务器')}><input type='checkbox' data-group='${g}' aria-label='${esc(q ? `勾选「${g}」中可见的 ${vis.length} 台` : `勾选「${g}」全部 ${vis.length} 台可用`)}'${vis.length && vOn === vis.length ? ' checked' : ''}${vis.length ? '' : ' disabled'} data-partial='${vOn > 0 && vOn < vis.length}'><span class='grow'>${g}${hidden ? `<span class='faint'> · 可见 ${vis.length} 台</span>` : ''}</span><span class='faint num'>${on} / ${avail.length} 可用</span></label>`
+      + (hidden ? `<button class='btn ghost s' data-act='mu-group-all' data-g='${esc(g)}' title='包括被筛选隐藏的 ${hidden} 台'>选整组 ${avail.length} 台</button>` : '') + `</div>`;
+    const items = list.map((x) => {
+      const st = stateOf(x);
+      const ok = usable(x);
+      const r = ok ? '' : reasonOf(x);
+      return `<label class='mu-srv'${disAttr(!ok, x.name + '：' + r)} title='${esc(x.host)}${st.latency ? ' · ' + st.latency + 'ms' : ''}'><input type='checkbox' data-sid='${x.id}'${MU.sel.has(x.id) ? ' checked' : ''}${ok ? '' : ' disabled'}><span class='dot ${DOT[st.state] || ''}'></span><span class='name'>${esc(x.name)}</span>${st.state === 'warn' ? `<span class='chip warn'>${st.latency}ms</span>` : ''}<span class='host'>${esc(x.host)}</span></label>`
+        + (ok ? '' : `<div class='reason mu-srv-reason'>${icon('alert', 'xs')}${esc(r)}</div>`);
+    }).join('');
+    return `<section class='ctx-section'>${head}${items}</section>`;
+  }).join('') || `<p class='hint'>没有匹配的服务器</p>`;
+  $('#mu-list').innerHTML = html;
+  $$(`#mu-list [data-partial='true']`).forEach((c) => { c.indeterminate = true; });
+  const n = targets().length;
+  $('#mu-sum').textContent = n ? `已选 ${n} 台可用服务器，下面的操作都会在这些机器上执行。` : '尚未选择目标服务器。';
+}
+
+/* ── 页签 ── */
+function renderTabs() {
+  const n = targets().length;
+  $('#mu-tabs').innerHTML = TABS.map((t) => {
+    const run = (t.id === 'record' && MU.rec && MU.rec.running) || (t.id === 'batch' && MU.batch && MU.batch.items.some((i) => i.state === 'run')) || (t.id === 'wall' && MU.wallTask);
+    return `<button class='tab' role='tab' data-act='mu-tab' data-tab='${t.id}' aria-selected='${MU.tab === t.id}'>${icon(t.icon, 's')}<span class='label'>${t.label}</span>${run ? `<span class='dot ok pulse' title='运行中'></span>` : ''}</button>`;
+  }).join('') + `<span class='grow'></span><span class='chip ${n ? 'accent' : ''}'>${icon('server', 'xs')}目标 ${n} 台</span>`;
+}
+function renderPanel() {
+  MU.tsig = targets().map((x) => x.id).join();
+  ensureWallTask();
+  renderTabs();
+  $('#mu-panel').innerHTML = ({ wall: wallHtml, record: recHtml, batch: batchHtml, diff: diffHtml })[MU.tab]();
+  if (MU.tab === 'wall') {
+    targets().slice(0, MU.layout).forEach((x) => {
+      if (!MU.lines[x.id]) { MU.lines[x.id] = Array.from({ length: 30 }, () => genLine()); MU.cnt[x.id] = 30; }
+      fillPane(x);
+    });
+  }
+}
+
+/* ── 实时视墙 ── */
+function genLine() {
+  const lv = LV[Math.floor(Math.random() * LV.length)];
+  const m = MSG[lv];
+  const d = new Date();
+  return { t: d.toTimeString().slice(0, 8) + '.' + String(d.getMilliseconds()).padStart(3, '0'), lv, msg: m[Math.floor(Math.random() * m.length)] };
+}
+function mark(text, f) {
+  if (!f) return esc(text);
+  const lo = text.toLowerCase();
+  const fl = f.toLowerCase();
+  let out = '';
+  let i = 0;
+  let k = lo.indexOf(fl);
+  while (k >= 0) { out += esc(text.slice(i, k)) + `<mark>${esc(text.slice(k, k + f.length))}</mark>`; i = k + f.length; k = lo.indexOf(fl, i); }
+  return out + esc(text.slice(i));
+}
+function lineHtml(l) {
+  const f = MU.filter.trim();
+  if (f && !(l.lv + ' ' + l.msg).toLowerCase().includes(f.toLowerCase())) return '';
+  return `<div class='mu-line ${l.lv === 'ERROR' ? 'e' : l.lv === 'WARN' ? 'w' : ''}'><span class='t'>${l.t}</span><span class='lv lv-${l.lv.toLowerCase()}'>${mark(l.lv.padEnd(5, ' '), f)}</span> ${mark(l.msg, f)}</div>`;
+}
+function fillPane(x) {
+  const body = $('#mu-pb-' + x.id);
+  if (!body) return;
+  const html = (MU.lines[x.id] || []).map(lineHtml).join('');
+  body.innerHTML = html || `<div class='mu-none'>${MU.filter ? `没有匹配「${esc(MU.filter)}」的行，新行到达后继续过滤` : '等待新日志…'}</div>`;
+  body.scrollTop = body.scrollHeight;
+}
+function appendLines(x, ls) {
+  const c = $(`.mu-pane[data-sid='${x.id}'] [data-cnt]`);
+  if (c) c.textContent = MU.cnt[x.id].toLocaleString() + ' 行';
+  const body = $('#mu-pb-' + x.id);
+  if (!body) return;
+  const html = ls.map(lineHtml).join('');
+  if (!html) return;
+  const near = body.scrollTop + body.clientHeight >= body.scrollHeight - 24;
+  const none = body.querySelector('.mu-none');
+  if (none) none.remove();
+  body.insertAdjacentHTML('beforeend', html);
+  while (body.children.length > 300) body.firstElementChild.remove();
+  if (near) body.scrollTop = body.scrollHeight;
+}
+function ensureWallTask() {
+  const n = Math.min(targets().length, MU.layout);
+  if (MU.wallStopped || !n) {
+    if (MU.wallTask) { SLC.updateTask(MU.wallTask, { running: false, ok: true, sub: '已结束' }); MU.wallTask = null; }
+    return;
+  }
+  if (MU.wallTask) { SLC.updateTask(MU.wallTask, { sub: `${n} 窗格 · 跟随中` }); return; }
+  const t = SLC.addTask({ kind: 'live', title: `LIVE 视墙 · ${MU.path}`, session: '多节点', progress: null, sub: `${n} 窗格 · 跟随中`, running: true, href: 'multi.html',
+    onStop: () => { MU.wallStopped = true; MU.wallTask = null; if (MU.tab === 'wall') renderPanel(); else renderTabs(); } });
+  MU.wallTask = t.id;
+}
+function wallHtml() {
+  const t = targets();
+  const show = t.slice(0, MU.layout);
+  const none = !t.length;
+  const bar = `<div class='toolbar mu-bar'><div class='seg' data-seg id='mu-layout' aria-label='布局'>${[2, 4, 6].map((n) => `<button data-value='${n}' aria-pressed='${MU.layout === n}'>${n} 格</button>`).join('')}</div><span class='vsep'></span>`
+    + `<div class='input-wrap mu-path' title='回车或失焦后切换'>${icon('fileText', 's')}<input id='mu-path' class='mono' value='${esc(MU.path)}' aria-label='日志路径'></div>`
+    + `<div class='input-wrap mu-filter'>${icon('filter', 's')}<input id='mu-filter' value='${esc(MU.filter)}' placeholder='统一过滤词，如 ERROR' aria-label='统一过滤'></div>`
+    + `<span class='grow'></span>`
+    + (t.length > MU.layout ? `<span class='reason hide-narrow'>${icon('info', 'xs')}已选 ${t.length} 台，视墙显示前 ${MU.layout} 台</span>` : '')
+    + (MU.wallStopped
+      ? `<button class='btn primary s' data-act='mu-wall-start'${disAttr(none, '请先在左侧勾选目标服务器')}>${icon('play', 's')}开始追踪</button>`
+      : `<button class='btn s' data-act='mu-wall-stop'${disAttr(none, '请先在左侧勾选目标服务器')}>${icon('square', 's')}停止追踪</button>`)
+    + `</div>`;
+  if (none) return bar + noTarget('实时视墙');
+  const panes = show.map((x) => {
+    const st = stateOf(x);
+    const paused = MU.paused.has(x.id);
+    const chip = MU.wallStopped ? `<span class='chip'>已停止</span>` : paused ? `<span class='chip warn'>已暂停</span>` : `<span class='chip ok'>LIVE</span>`;
+    return `<section class='mu-pane' data-sid='${x.id}'><div class='mu-pane-head'><span class='dot ${DOT[st.state]}'></span><span class='mu-pane-name'>${esc(x.name)}</span><span class='faint mono mu-pane-path hide-narrow'>${esc(MU.path)}</span><span class='grow'></span>${chip}<span class='faint num' data-cnt>${(MU.cnt[x.id] || 30).toLocaleString()} 行</span>`
+      + `<button class='icon-btn s' data-act='mu-pane-pause' data-sid='${x.id}'${disAttr(MU.wallStopped, '视墙已停止，先点「开始追踪」')} title='${paused ? '继续' : '暂停'}此窗格' aria-label='${paused ? '继续' : '暂停'}'>${icon(paused ? 'play' : 'square', 'xs')}</button>`
+      + `<a class='icon-btn s' href='logs.html' title='在日志模式打开' aria-label='在日志模式打开'>${icon('external', 'xs')}</a></div><div class='mu-pane-body' id='mu-pb-${x.id}'></div></section>`;
+  });
+  for (let i = show.length; i < MU.layout; i += 1) panes.push(`<section class='mu-pane mu-pane-ph'><div class='empty'><p>空窗格 · 在左侧再勾选一台服务器</p></div></section>`);
+  return bar + `<div class='mu-wall' data-layout='${MU.layout}'>${panes.join('')}</div>`;
+}
+
+/* ── 批量录制 ── */
+function recTotal(r) { return r.items.reduce((a, i) => a + i.lines, 0); }
+function recHtml() {
+  const t = targets();
+  const r = MU.rec;
+  const running = !!(r && r.running);
+  const bar = `<div class='toolbar mu-bar'><div class='input-wrap mu-path'>${icon('fileText', 's')}<input id='mu-rec-path' class='mono' value='${esc(r ? r.path : MU.path)}'${running ? ' disabled' : ''} aria-label='录制路径'></div>`
+    + `<div class='input-wrap mu-filter'>${icon('filter', 's')}<input id='mu-rec-kw' value='${esc(r ? r.kw : '')}' placeholder='只录包含关键字的行（可选）'${running ? ' disabled' : ''} aria-label='录制过滤'></div><span class='grow'></span>`
+    + (running
+      ? `<span class='chip err'><span class='dot err pulse'></span>录制中 <span class='num' data-rec-dur>${fmtDur(Date.now() - r.start)}</span></span><button class='btn danger s' data-act='mu-rec-stop'>${icon('square', 's')}停止录制</button>`
+      : `<button class='btn primary s' data-act='mu-rec-start'${disAttr(!t.length, '请先在左侧勾选目标服务器')}>${icon('record', 's')}开始录制${t.length ? `（${t.length} 台）` : ''}</button>`)
+    + `</div>`;
+  if (!r) {
+    if (!t.length) return bar + noTarget('批量录制');
+    return bar + `<div class='empty'><div class='glyph'>${icon('record')}</div><h2>批量录制</h2><p>在已勾选的 ${t.length} 台服务器上同时追踪同一路径（tail -F），把新增日志按服务器分别保存。停止后可以逐台导出，也可以一次导出全部。</p><ul class='mu-targets'>${t.map((x) => `<li class='chip'><span class='dot ${DOT[stateOf(x).state]}'></span>${esc(x.name)}</li>`).join('')}</ul></div>`;
+  }
+  const rows = r.items.map((i, k) => {
+    const st = i.state === 'rec' ? `<span class='chip err'>录制中</span>` : i.state === 'err' ? `<span class='chip warn'>连接中断</span>` : `<span class='chip ok'>已完成</span>`;
+    return `<tr><td><span class='row'><span class='dot ${i.state === 'rec' ? 'err pulse' : i.state === 'err' ? 'warn' : 'ok'}'></span>${esc(i.name)}</span></td><td class='mono muted hide-narrow'>${esc(i.host)}</td><td>${st}</td><td class='num' data-rec-lines='${k}'>${i.lines.toLocaleString()}</td><td class='num muted' data-rec-bytes='${k}'>${fmtBytes(i.bytes)}</td><td><button class='btn ghost s' data-act='mu-rec-export' data-k='${k}'${disAttr(running, '录制进行中，停止后才能导出')}>${icon('download', 'xs')}导出</button></td></tr>`;
+  }).join('');
+  return bar + `<div class='mu-body'><div class='mu-wrap'><section class='card'><div class='card-head'>${icon('record', 's')}<span class='grow'>录制 <span class='mono'>${esc(r.path)}</span>${r.kw ? ` · 仅含「${esc(r.kw)}」` : ''}</span><span class='muted num' data-rec-total>共 ${recTotal(r).toLocaleString()} 行</span>`
+    + (running ? '' : `<button class='btn s' data-act='mu-rec-export-all'>${icon('download', 's')}导出全部</button><button class='btn ghost s' data-act='mu-rec-clear'>${icon('x', 's')}清除</button>`)
+    + `</div><div class='tbl-wrap'><table class='table'><thead><tr><th>服务器</th><th class='hide-narrow'>主机</th><th>状态</th><th>已录行数</th><th>大小</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`
+    + (running ? `<p class='hint row'>${icon('info', 'xs')}录制在后台进行，切换页签或模式不会中断，也可以在任务中心（${SLC.MOD}J）统一停止。</p>` : '')
+    + `</div></div>`;
+}
+function recStart() {
+  const t = targets();
+  if (!t.length) return;
+  const path = $('#mu-rec-path').value.trim() || MU.path;
+  const kw = $('#mu-rec-kw').value.trim();
+  const r = { path, kw, start: Date.now(), running: true, items: t.map((x) => ({ sid: x.id, name: x.name, host: x.host, lines: 0, bytes: 0, state: 'rec', sample: [] })) };
+  MU.rec = r;
+  const task = SLC.addTask({ kind: 'record', title: `录制 ${path}（${t.length} 台）`, session: '多节点', progress: null, sub: '已录 0 行 · 00:00', running: true, href: 'multi.html', onStop: () => recStop() });
+  r.taskId = task.id;
+  renderPanel();
+  toast(`已在 ${t.length} 台服务器开始录制`, 'ok');
+}
+function recStop() {
+  const r = MU.rec;
+  if (!r || !r.running) return;
+  r.running = false;
+  r.end = Date.now();
+  r.items.forEach((i) => { if (i.state === 'rec') i.state = 'done'; });
+  const total = recTotal(r);
+  SLC.updateTask(r.taskId, { running: false, ok: true, sub: `共 ${total.toLocaleString()} 行 · ${fmtDur(r.end - r.start)}` });
+  if (MU.tab === 'record') renderPanel(); else renderTabs();
+  toast(`录制已停止，共 ${total.toLocaleString()} 行`, 'ok', { action: { label: '去导出', run: () => { MU.tab = 'record'; renderPanel(); } } });
+}
+function recTick() {
+  const r = MU.rec;
+  if (!r || !r.running) return;
+  let changed = false;
+  r.items.forEach((i) => {
+    if (i.state !== 'rec') return;
+    if (!usable(byId(i.sid))) { i.state = 'err'; changed = true; toast(`${i.name} 连接中断，该机录制已停止，其他机器不受影响`, 'warn'); return; }
+    const n = r.kw ? Math.floor(Math.random() * 4) : 5 + Math.floor(Math.random() * 40);
+    for (let q = 0; q < Math.min(n, 3); q += 1) { i.sample.push(genLine()); if (i.sample.length > 200) i.sample.shift(); }
+    i.lines += n;
+    i.bytes += n * (90 + Math.floor(Math.random() * 60));
+  });
+  const total = recTotal(r);
+  SLC.updateTask(r.taskId, { sub: `已录 ${total.toLocaleString()} 行 · ${fmtDur(Date.now() - r.start)}` });
+  if (MU.tab !== 'record') return;
+  if (changed) { renderPanel(); return; }
+  r.items.forEach((i, k) => {
+    const a = $(`[data-rec-lines='${k}']`);
+    if (a) a.textContent = i.lines.toLocaleString();
+    const b = $(`[data-rec-bytes='${k}']`);
+    if (b) b.textContent = fmtBytes(i.bytes);
+  });
+  const d = $('[data-rec-dur]');
+  if (d) d.textContent = fmtDur(Date.now() - r.start);
+  const tt = $('[data-rec-total]');
+  if (tt) tt.textContent = `共 ${total.toLocaleString()} 行`;
+}
+function recText(i, r) {
+  return [`=== ${i.name} (${i.host}) · ${r.path}${r.kw ? ' · 关键字 ' + r.kw : ''} · 共 ${i.lines} 行（演示仅含末尾样本）===`].concat(i.sample.map((l) => `${l.t} ${l.lv} ${l.msg}`)).join(NL);
+}
+
+/* ── 批量命令 ── */
+function runDisReason() {
+  if (!targets().length) return '请先在左侧勾选目标服务器';
+  if (MU.batch && MU.batch.items.some((i) => i.state === 'run')) return '上一批命令仍在执行，请等待或在任务中心停止';
+  return '';
+}
+function batchHtml() {
+  const t = targets();
+  const dis = runDisReason();
+  const form = `<section class='card'><div class='card-body mu-form'><div class='field'><label for='mu-cmd'>命令</label><textarea class='textarea mono' id='mu-cmd' rows='3' placeholder='在所有目标服务器上执行，例如 df -hP；${SLC.MOD}Enter 执行'>${esc(MU.cmd)}</textarea><span class='reason mu-danger' id='mu-danger'${isDanger(MU.cmd) ? '' : ' hidden'}>${icon('alert', 'xs')}检测到高风险操作，执行前会列出目标服务器请你确认</span></div>`
+    + `<div class='row wrap mu-recent'><span class='hint'>常用</span>${RECENT.map((c, k) => `<button class='chip mono' data-act='mu-recent' data-k='${k}'>${esc(c)}</button>`).join('')}</div>`
+    + (t.length ? `<div class='mu-will'><span class='hint'>${MU.batch && MU.batch.items.some((i) => i.state === 'run') ? '下一次' : '点击执行后'}将在以下 ${t.length} 台执行（提交时锁定，运行中改勾选只影响下一次）：</span><ul class='mu-targets'>${t.map((x) => `<li class='chip'><span class='dot ${DOT[stateOf(x).state]}'></span>${esc(x.name)}<span class='faint mono hide-narrow'>${esc(x.host)}</span></li>`).join('')}</ul></div>` : '')
+    + `<div class='row wrap'><span class='label'>超时</span><select class='select mu-sel-s' id='mu-timeout' aria-label='超时'>${[10, 30, 60, 300].map((s) => `<option value='${s}'${MU.timeout === s ? ' selected' : ''}>${s >= 60 ? s / 60 + ' 分钟' : s + ' 秒'}</option>`).join('')}</select><span class='grow'></span><span class='hint'>将在 <b class='num'>${t.length}</b> 台执行</span><button class='btn primary' data-act='mu-run'${disAttr(!!dis, dis)}>${icon('play', 's')}执行</button></div></div></section>`;
+  const empty = !t.length && !MU.batch ? noTarget('批量命令') : '';
+  return `<div class='mu-body'><div class='mu-wrap'>${form}${empty}<div id='mu-results'>${resultsHtml()}</div></div></div>`;
+}
+function resCard(i, k) {
+  const fail = i.state === 'fail' || i.state === 'stop';
+  const open = MU.view === 'cols' ? true : !!i.open;
+  const st = i.state === 'run' ? `<span class='chip info'>${icon('loader', 'xs spin')}执行中</span>`
+    : i.state === 'ok' ? `<span class='chip ok'>退出码 0</span>`
+    : i.state === 'stop' ? `<span class='chip'>已停止</span>`
+    : `<span class='chip err'>退出码 ${i.code}</span>`;
+  return `<section class='card mu-res' data-fail='${fail}' data-open='${open}'><div class='mu-res-head' data-act='mu-res-toggle' data-k='${k}'>${MU.view === 'list' ? `<span class='muted'>${icon(open ? 'chevronDown' : 'chevronRight', 's')}</span>` : ''}<span class='dot ${i.state === 'ok' ? 'ok' : fail ? 'err' : 'info pulse'}'></span><span class='grow mu-res-name'>${esc(i.name)} <span class='faint mono'>${esc(i.host)}</span></span>${st}<span class='faint num'>${i.ms != null ? (i.ms / 1000).toFixed(2) + 's' : ''}</span>${fail ? `<button class='btn s danger' data-act='mu-retry' data-k='${k}'>${icon('refresh', 'xs')}重试</button>` : ''}</div><pre>${i.state === 'run' ? `<span class='faint'>等待输出…</span>` : esc(i.out)}</pre></section>`;
+}
+function resultsHtml() {
+  const b = MU.batch;
+  if (!b) return '';
+  const ok = b.items.filter((i) => i.state === 'ok').length;
+  const fail = b.items.filter((i) => i.state === 'fail' || i.state === 'stop').length;
+  const run = b.items.filter((i) => i.state === 'run').length;
+  const head = `<div class='row wrap mu-res-bar'><b>执行结果</b><span class='mono muted mu-res-cmd' title='${esc(b.cmd)}'>$ ${esc(b.cmd)}</span><span class='hint'>${b.items.length} 台 · 超时 ${b.timeout}s · 目标已锁定</span><span class='grow'></span><span class='chip ok'>成功 ${ok}</span>${fail ? `<span class='chip err'>失败 ${fail}</span>` : ''}${run ? `<span class='chip info'>${icon('loader', 'xs spin')}执行中 ${run}</span>` : ''}`
+    + `<div class='seg' data-seg id='mu-view' aria-label='结果视图'><button data-value='cols' aria-pressed='${MU.view === 'cols'}'>分栏</button><button data-value='list' aria-pressed='${MU.view === 'list'}'>折叠</button></div>`
+    + (fail && !run ? `<button class='btn s' data-act='mu-retry-fail'>${icon('refresh', 's')}重试失败的 ${fail} 台</button>` : '')
+    + `<button class='btn ghost s' data-act='mu-copy-all'${disAttr(!!run, '仍有机器在执行，结束后再复制')}>${icon('copy', 's')}复制全部输出</button></div>`;
+  return `<div class='mu-form'>${head}<div class='mu-res-grid' data-view='${MU.view}'>${b.items.map(resCard).join('')}</div></div>`;
+}
+function renderResults() {
+  const box = $('#mu-results');
+  if (box) box.innerHTML = resultsHtml();
+  const d = runDisReason();
+  setDis($(`[data-act='mu-run']`), !!d, d);
+}
+function fakeRun(cmd, x, attempt) {
+  const c = cmd.trim();
+  if (x.id === 'x2' && attempt === 1) return { code: 126, out: `bash: line 1: ${c.split(' ')[0]}: Permission denied` + NL + '当前账号 deploy 无执行权限（演示：重试即成功）' };
+  if (c.startsWith('uptime')) return { code: 0, out: ` ${new Date().toTimeString().slice(0, 8)} up 128 days,  4:02,  2 users,  load average: ${LOADAVG[x.id] || '0.50, 0.50, 0.50'}` };
+  if (c.startsWith('df')) return { code: 0, out: ['Filesystem      Size  Used Avail Use% Mounted on', '/dev/vda1       100G   61G   39G  61% /', `/dev/vdb1       500G  ${x.id === 's2' ? '481G   19G  96%' : '402G   98G  81%'} /data`].join(NL) };
+  if (c.startsWith('free')) return { code: 0, out: ['              total        used        free      shared  buff/cache   available', `Mem:          16012       ${x.id === 's2' ? '14590' : '10511'}         820         412        4681        5102`, 'Swap:          4095         122        3973'].join(NL) };
+  if (c.includes('grep ERROR')) {
+    if (x.id === 'x1') return { code: 1, out: '（没有匹配的行，grep 返回 1）' };
+    return { code: 0, out: [1, 2, 3].map(() => { const l = genLine(); return `${l.t} ERROR ${MSG.ERROR[Math.floor(Math.random() * 3)]}`; }).join(NL) };
+  }
+  if (c.startsWith('systemctl status')) return { code: 0, out: ['● nginx.service - The nginx HTTP and reverse proxy server', '   Loaded: loaded (/usr/lib/systemd/system/nginx.service; enabled)', '   Active: active (running) since Mon 2026-11-23 09:12:40 CST; 2 days ago', ' Main PID: 1187 (nginx)'].join(NL) };
+  return { code: 0, out: `已在 ${x.name} 执行完成（演示输出）` };
+}
+function execItem(b, i) {
+  i.state = 'run';
+  i.ms = null;
+  i.out = '';
+  i.attempt = (i.attempt || 0) + 1;
+  const x = byId(i.sid);
+  const dur = (x.id === 's2' ? 2600 : 500) + Math.random() * 1400;
+  i.timer = setTimeout(() => {
+    i.ms = Math.round(dur);
+    if (dur > b.timeout * 1000) { i.state = 'fail'; i.code = 124; i.out = `执行超时（${b.timeout}s），已终止`; }
+    else { const res = fakeRun(b.cmd, x, i.attempt); i.code = res.code; i.out = res.out; i.state = res.code === 0 ? 'ok' : 'fail'; }
+    if (i.state === 'fail') i.open = true;
+    onBatchProgress(b);
+  }, dur);
+}
+function onBatchProgress(b) {
+  if (MU.batch !== b) return;
+  const total = b.items.length;
+  const done = b.items.filter((i) => i.state !== 'run').length;
+  const fail = b.items.filter((i) => i.state === 'fail' || i.state === 'stop').length;
+  if (!b.taskDone) {
+    if (done < total) SLC.updateTask(b.taskId, { progress: done / total * 100, sub: `${done} / ${total} 台 · 失败 ${fail}` });
+    else {
+      b.taskDone = true;
+      SLC.updateTask(b.taskId, { running: false, ok: fail === 0, progress: 100, sub: fail ? `${total - fail} 台成功 · ${fail} 台失败` : `${total} 台全部成功` });
+      toast(fail ? `批量命令完成：${fail} 台失败，可以单独重试` : `批量命令完成：${total} 台全部成功`, fail ? 'warn' : 'ok');
+    }
+  } else if (b.retrying && done === total) {
+    b.retrying = false;
+    toast(fail ? `重试结束：仍有 ${fail} 台失败` : '重试成功，全部机器执行完成', fail ? 'warn' : 'ok');
+  }
+  if (MU.tab === 'batch') renderResults();
+  renderTabs();
+}
+function confirmDanger(cmd, list) {
+  return SLC.confirm({ title: `在 ${list.length} 台服务器执行高风险命令？`, danger: true, okText: `确认在 ${list.length} 台执行`, target: cmd,
+    body: `<p>该命令可能造成不可恢复的影响，以下服务器都会执行：</p><ul class='mu-confirm-list'>${list.map((x) => `<li class='mono'>· ${esc(x.name)}　${esc(x.host)}</li>`).join('')}</ul>` });
+}
+async function runBatch() {
+  const cmd = MU.cmd.trim();
+  if (!cmd) { toast('请先输入要执行的命令', 'warn'); const c = $('#mu-cmd'); if (c) c.focus(); return; }
+  /* 点击执行这一刻冻结目标 ID、命令和超时；之后改勾选、改命令都只影响下一次 */
+  const ids = targets().map((x) => x.id);
+  const timeout = MU.timeout;
+  if (!ids.length) return;
+  if (isDanger(cmd) && !(await confirmDanger(cmd, ids.map(byId)))) return;
+  const list = ids.map(byId).filter(usable);
+  if (list.length < ids.length) {
+    const gone = ids.map(byId).filter((x) => !usable(x)).map((x) => x.name);
+    toast(`${gone.join('、')} 在确认期间断开，本次未执行，请重新确认目标`, 'warn');
+    return;
+  }
+  const b = { cmd, timeout, ids, taskDone: false, items: list.map((x) => ({ sid: x.id, name: x.name, host: x.host, state: 'run', open: false })) };
+  MU.batch = b;
+  const t = SLC.addTask({ kind: 'batch', title: `批量命令：${cmd}`, session: '多节点', progress: 0, rate: 0.001, sub: `0 / ${list.length} 台`, running: true, href: 'multi.html',
+    onStop: () => {
+      b.items.forEach((i) => { if (i.state === 'run') { clearTimeout(i.timer); i.state = 'stop'; i.ms = null; i.out = '已在任务中心停止，未获取到输出'; } });
+      b.taskDone = true;
+      if (MU.batch === b && MU.tab === 'batch') renderResults();
+      renderTabs();
+    } });
+  b.taskId = t.id;
+  b.items.forEach((i) => execItem(b, i));
+  renderPanel();
+}
+async function retry(items) {
+  const b = MU.batch;
+  if (!b || !items.length) return;
+  const list = items.map((i) => byId(i.sid));
+  const bad = list.filter((x) => !usable(x));
+  if (bad.length) { toast(`${bad.map((x) => x.name).join('、')} 当前不可用，无法重试`, 'warn'); return; }
+  if (isDanger(b.cmd) && !(await confirmDanger(b.cmd, list))) return;
+  b.retrying = true;
+  items.forEach((i) => execItem(b, i));
+  renderResults();
+  renderTabs();
+}
+
+/* ── 文件对比 ── */
+function diffLines(a, b) {
+  const n = a.length;
+  const m = b.length;
+  const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i -= 1) for (let j = m - 1; j >= 0; j -= 1) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const ops = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { ops.push(['=', i, j]); i += 1; j += 1; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push(['-', i, null]); i += 1; }
+    else { ops.push(['+', null, j]); j += 1; }
+  }
+  while (i < n) { ops.push(['-', i, null]); i += 1; }
+  while (j < m) { ops.push(['+', null, j]); j += 1; }
+  const rows = [];
+  let k = 0;
+  while (k < ops.length) {
+    if (ops[k][0] === '=') { rows.push({ t: 'same', l: ops[k][1], r: ops[k][2] }); k += 1; continue; }
+    const dels = [];
+    const adds = [];
+    while (k < ops.length && ops[k][0] !== '=') { if (ops[k][0] === '-') dels.push(ops[k][1]); else adds.push(ops[k][2]); k += 1; }
+    for (let q = 0; q < Math.max(dels.length, adds.length); q += 1) {
+      const l = dels[q] == null ? null : dels[q];
+      const r = adds[q] == null ? null : adds[q];
+      rows.push({ t: l != null && r != null ? 'mod' : l != null ? 'del' : 'add', l, r });
+    }
+  }
+  return rows;
+}
+function collapse(rows) {
+  const out = [];
+  let run = 0;
+  rows.forEach((r) => { if (r.t === 'same') { run += 1; return; } if (run) { out.push({ t: 'fold', n: run }); run = 0; } out.push(r); });
+  if (run) out.push({ t: 'fold', n: run });
+  return out;
+}
+function lineD(r, key, arr) {
+  if (r.t === 'fold') return `<div class='mu-dl fold'><span class='n'></span><span class='s'></span><span>… ${r.n} 行相同</span></div>`;
+  const idx = r[key];
+  if (idx == null) return `<div class='mu-dl gap'><span class='n'></span><span class='s'></span><span> </span></div>`;
+  const cls = r.t === 'same' ? '' : key === 'l' ? 'del' : 'add';
+  const sign = r.t === 'same' ? ' ' : key === 'l' ? '−' : '+';
+  return `<div class='mu-dl ${cls}'><span class='n num'>${idx + 1}</span><span class='s'>${sign}</span><span>${esc(arr[idx]) || ' '}</span></div>`;
+}
+function diffHtml() {
+  const t = targets();
+  const ids = t.map((x) => x.id);
+  if (t.length >= 2) {
+    if (!ids.includes(MU.dl)) MU.dl = ids[0];
+    if (!ids.includes(MU.dr) || MU.dr === MU.dl) MU.dr = ids.find((id) => id !== MU.dl);
+  }
+  const opt = (sel) => t.map((x) => `<option value='${x.id}'${x.id === sel ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
+  const dis = t.length < 2 ? '文件对比需要在左侧勾选至少 2 台服务器' : '';
+  const d = MU.diff;
+  const bar = `<div class='toolbar mu-bar'><select class='select mu-sel' id='mu-dl' aria-label='左侧服务器'${dis ? ' disabled' : ''}>${opt(MU.dl)}</select><span class='muted'>${icon('diff', 's')}</span><select class='select mu-sel' id='mu-dr' aria-label='右侧服务器'${dis ? ' disabled' : ''}>${opt(MU.dr)}</select>`
+    + `<div class='input-wrap mu-path'>${icon('fileText', 's')}<input id='mu-dpath' class='mono' value='${esc(MU.dpath)}' aria-label='对比路径'></div>`
+    + `<button class='btn primary s' data-act='mu-diff-run'${disAttr(!!dis, dis)}>${icon('diff', 's')}对比</button><span class='grow'></span>`
+    + (d && d.rows ? `<button class='btn ghost s' data-toggle id='mu-donly' aria-pressed='${MU.diffOnly}'>${icon('filter', 's')}仅看差异</button><button class='icon-btn s' data-act='mu-diff-swap' title='左右交换' aria-label='左右交换'>${icon('refresh', 's')}</button>` : '')
+    + `</div>`;
+  if (!d) return bar + (dis ? noTarget('文件对比', 2) : `<div class='empty'><div class='glyph'>${icon('diff')}</div><h2>对比两台服务器上的同一文件</h2><p>选择左右两台服务器和文件路径，常用于排查配置漂移，比如 nginx、应用配置、crontab。</p></div>`);
+  if (d.loading) return bar + `<div class='mu-body'><div class='mu-wrap'><div class='row muted'>${icon('loader', 's spin')}正在读取两台服务器上的 <span class='mono'>${esc(d.path)}</span>…</div><div class='skeleton mu-skel'></div></div></div>`;
+  const rows = d.rows;
+  const add = rows.filter((r) => r.t === 'add').length;
+  const del = rows.filter((r) => r.t === 'del').length;
+  const mod = rows.filter((r) => r.t === 'mod').length;
+  const L = byId(d.l);
+  const R = byId(d.r);
+  if (!add && !del && !mod) return bar + `<div class='mu-body'><div class='mu-wrap'><div class='notice info'>${icon('check')}<div>${esc(L.name)} 与 ${esc(R.name)} 上的 <span class='mono'>${esc(d.path)}</span> 完全一致。</div></div></div></div>`;
+  const seq = MU.diffOnly ? collapse(rows) : rows;
+  const side = (key, arr, srv) => `<div class='mu-side'><div class='side-head row'><span class='dot ${DOT[stateOf(srv).state]}'></span>${esc(srv.name)}<span class='faint mono'>${esc(d.path)}</span></div>${seq.map((r) => lineD(r, key, arr)).join('')}</div>`;
+  return bar + `<div class='mu-body'><div class='mu-wrap'><div class='row wrap'><span class='chip ok'>+${add} 新增</span><span class='chip err'>−${del} 删除</span><span class='chip warn'>${mod} 处修改</span><span class='hint'>左：${esc(L.name)} · 右：${esc(R.name)} · 演示数据</span></div><section class='card mu-diff-card'><div class='mu-diff'>${side('l', d.a, L)}${side('r', d.b, R)}</div></section></div></div>`;
+}
+function runDiff() {
+  if (MU.dl === MU.dr) { toast('请选择两台不同的服务器', 'warn'); return; }
+  MU.dpath = $('#mu-dpath').value.trim() || MU.dpath;
+  const d = { loading: true, l: MU.dl, r: MU.dr, path: MU.dpath, a: CONF_A, b: CONF_B };
+  MU.diff = d;
+  renderPanel();
+  setTimeout(() => {
+    if (MU.diff !== d) return;
+    d.loading = false;
+    d.rows = diffLines(d.a, d.b);
+    const n = d.rows.filter((r) => r.t !== 'same').length;
+    if (MU.tab === 'diff') renderPanel();
+    toast(`对比完成：${n} 行有差异`, 'ok');
+  }, 700);
+}
+
+/* ── 挂载 ── */
+const CTX = `<div class='input-wrap'>${icon('search', 's')}<input id='mu-q' placeholder='筛选服务器 / IP…' aria-label='筛选服务器'></div><div id='mu-list'></div><p class='hint' id='mu-sum'></p>`;
+const { app } = SLC.mount({
+  mode: 'multi', title: '多节点', ctxTitle: '目标服务器', ctxIcon: 'server',
+  ctxActions: `<button class='btn ghost s' data-act='mu-all'>全选可用</button><button class='btn ghost s' data-act='mu-none'>清空</button>`,
+  ctx: CTX,
+  stage: `<div class='tabs mu-tabs' role='tablist' id='mu-tabs' aria-label='多节点操作'></div><div class='mu-panel' id='mu-panel'></div>`,
+  inspector: false,
+  status: `<span class='sb-item'>${icon('layers', 'xs')}多节点工作区 · 不绑定单台服务器</span>`,
+  palette: TABS.map((t) => ({ icon: t.icon, title: `多节点：${t.label}`, run: () => { MU.tab = t.id; renderPanel(); } })),
+});
+
+app.addEventListener('click', async (e) => {
+  const b = e.target.closest(`[data-act^='mu-']`);
+  if (!b || b.getAttribute('aria-disabled') === 'true') return;
+  const act = b.dataset.act;
+  const k = +b.dataset.k;
+  if (act === 'mu-tab') { MU.tab = b.dataset.tab; history.replaceState(null, '', location.pathname + '#' + MU.tab); renderPanel(); }
+  else if (act === 'mu-all') { const av = SERVERS.filter(usable); av.forEach((x) => MU.sel.add(x.id)); save('multi-sel', [...MU.sel]); renderList(); renderPanel(); toast(`已勾选 ${av.length} 台可用服务器`, 'ok', { duration: 1600 }); }
+  else if (act === 'mu-group-all') { const av = SERVERS.filter((x) => x.group === b.dataset.g && usable(x)); av.forEach((x) => MU.sel.add(x.id)); save('multi-sel', [...MU.sel]); renderList(); renderPanel(); toast(`已勾选「${b.dataset.g}」全部 ${av.length} 台可用服务器（含筛选隐藏的）`, 'ok', { duration: 2400 }); }
+  else if (act === 'mu-none') { MU.sel.clear(); save('multi-sel', []); renderList(); renderPanel(); }
+  else if (act === 'mu-focus-q') { const c = $('.ctx'); if (c && c.dataset.collapsed === 'true') SLC.toggleCtx(); $('#mu-q').focus(); }
+  else if (act === 'mu-wall-stop') { if (MU.wallTask) SLC.updateTask(MU.wallTask, { running: false, ok: true, sub: '已手动停止' }); MU.wallTask = null; MU.wallStopped = true; renderPanel(); toast('视墙已停止追踪，已收到的日志保留', 'info'); }
+  else if (act === 'mu-wall-start') { MU.wallStopped = false; renderPanel(); toast('视墙已恢复追踪', 'ok', { duration: 1600 }); }
+  else if (act === 'mu-pane-pause') { const id = b.dataset.sid; if (MU.paused.has(id)) MU.paused.delete(id); else MU.paused.add(id); renderPanel(); }
+  else if (act === 'mu-rec-start') recStart();
+  else if (act === 'mu-rec-stop') recStop();
+  else if (act === 'mu-rec-export') { const i = MU.rec.items[k]; download(`${i.name}-录制.log.txt`, recText(i, MU.rec)); }
+  else if (act === 'mu-rec-export-all') download(`录制-${MU.rec.items.length}台-${fmtDur(MU.rec.end - MU.rec.start).replace(':', 'm')}s.txt`, MU.rec.items.map((i) => recText(i, MU.rec)).join(NL + NL));
+  else if (act === 'mu-rec-clear') { MU.rec = null; renderPanel(); toast('录制结果已清除', 'info'); }
+  else if (act === 'mu-recent') { MU.cmd = RECENT[k]; const c = $('#mu-cmd'); c.value = MU.cmd; $('#mu-danger').hidden = !isDanger(MU.cmd); c.focus(); }
+  else if (act === 'mu-run') runBatch();
+  else if (act === 'mu-retry') { e.stopPropagation(); retry([MU.batch.items[k]]); }
+  else if (act === 'mu-retry-fail') retry(MU.batch.items.filter((i) => i.state === 'fail' || i.state === 'stop'));
+  else if (act === 'mu-res-toggle') { if (MU.view === 'list') { const i = MU.batch.items[k]; i.open = !i.open; renderResults(); } }
+  else if (act === 'mu-copy-all') SLC.copy(MU.batch.items.map((i) => `=== ${i.name} (${i.host}) · 退出码 ${i.state === 'ok' ? 0 : i.code == null ? '-' : i.code} ===` + NL + i.out).join(NL + NL), '已复制全部输出');
+  else if (act === 'mu-diff-run') runDiff();
+  else if (act === 'mu-diff-swap') {
+    const tmp = MU.dl; MU.dl = MU.dr; MU.dr = tmp;
+    const d = MU.diff;
+    if (d && d.rows) { const l = d.l; d.l = d.r; d.r = l; const a = d.a; d.a = d.b; d.b = a; d.rows = diffLines(d.a, d.b); }
+    renderPanel();
+  }
+});
+app.addEventListener('change', (e) => {
+  const el = e.target;
+  if (el.type === 'checkbox' && (el.dataset.sid || el.dataset.group)) {
+    if (el.dataset.sid) { if (el.checked) MU.sel.add(el.dataset.sid); else MU.sel.delete(el.dataset.sid); }
+    else {
+      /* 只改当前筛选可见的可用节点，隐藏的节点保持原状 */
+      const q = MU.q.trim().toLowerCase();
+      SERVERS.filter((x) => x.group === el.dataset.group && usable(x) && (!q || (x.name + ' ' + x.host).toLowerCase().includes(q))).forEach((x) => { if (el.checked) MU.sel.add(x.id); else MU.sel.delete(x.id); });
+    }
+    save('multi-sel', [...MU.sel]);
+    renderList();
+    renderPanel();
+  } else if (el.id === 'mu-timeout') MU.timeout = +el.value;
+  else if (el.id === 'mu-dl') { MU.dl = el.value; if (MU.dl === MU.dr) toast('左右是同一台服务器，请换一台', 'warn'); }
+  else if (el.id === 'mu-dr') { MU.dr = el.value; if (MU.dl === MU.dr) toast('左右是同一台服务器，请换一台', 'warn'); }
+  else if (el.id === 'mu-path') {
+    const v = el.value.trim();
+    if (!v || v === MU.path) { el.value = MU.path; return; }
+    MU.path = v; MU.lines = {}; MU.cnt = {};
+    if (MU.wallTask) SLC.updateTask(MU.wallTask, { title: `LIVE 视墙 · ${MU.path}` });
+    renderPanel();
+    toast(`视墙已切换到 ${MU.path}`, 'info');
+  }
+});
+app.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.id === 'mu-q') { MU.q = el.value; renderList(); }
+  else if (el.id === 'mu-filter') { MU.filter = el.value; targets().slice(0, MU.layout).forEach(fillPane); }
+  else if (el.id === 'mu-cmd') { MU.cmd = el.value; $('#mu-danger').hidden = !isDanger(el.value); }
+});
+app.addEventListener('keydown', (e) => {
+  if (e.target.id === 'mu-path' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+  if (e.target.id === 'mu-cmd' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    const b = $(`[data-act='mu-run']`);
+    if (b && b.getAttribute('aria-disabled') === 'true') toast(b.dataset.reason, 'warn'); else runBatch();
+  }
+});
+app.addEventListener('seg-change', (e) => {
+  if (e.target.id === 'mu-layout') { MU.layout = +e.detail.value; save('multi-layout', MU.layout); renderPanel(); }
+  else if (e.target.id === 'mu-view') { MU.view = e.detail.value; renderResults(); }
+});
+app.addEventListener('toggle-change', (e) => { if (e.target.id === 'mu-donly') { MU.diffOnly = e.detail.on; renderPanel(); } });
+
+setInterval(() => {
+  if (MU.wallStopped) return;
+  targets().slice(0, MU.layout).forEach((x) => {
+    if (MU.paused.has(x.id) || !MU.lines[x.id]) return;
+    const n = Math.random() < 0.35 ? 2 : Math.random() < 0.6 ? 1 : 0;
+    if (!n) return;
+    const ls = Array.from({ length: n }, () => genLine());
+    MU.lines[x.id].push(...ls);
+    while (MU.lines[x.id].length > 300) MU.lines[x.id].shift();
+    MU.cnt[x.id] = (MU.cnt[x.id] || 0) + n;
+    appendLines(x, ls);
+  });
+}, 700);
+document.addEventListener('slc:tick', () => {
+  const sig = SERVERS.map((x) => stateOf(x).state).join(',') + '|' + SLC.sessions.length;
+  if (sig !== MU.sig) {
+    MU.sig = sig;
+    renderList();
+    if (targets().map((x) => x.id).join() !== MU.tsig) renderPanel();
+  }
+  recTick();
+});
+
+MU.sig = SERVERS.map((x) => stateOf(x).state).join(',') + '|' + SLC.sessions.length;
+renderList();
+renderPanel();
+</script>
+</body>
+</html>

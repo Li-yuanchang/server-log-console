@@ -1,0 +1,2154 @@
+/* ===========================================================================
+   终端 AI 抽屉运行时样式（tai-*)
+   ---------------------------------------------------------------------------
+   本文件由 TerminalAI.tsx 以 `?inline` 导入并在运行时注入 <head>（最后加载），
+   不进入全局样式加载链 —— 对抽屉外的任何组件零影响。
+   与旧适配层（styles-tsc.css base / theme-modern(-v2).css !important 层 /
+   align-s5 §14）共存的策略：
+   - 共享类名（tai-header/messages/welcome/suggestion/thinking 等）直接继承旧
+     token 化规则，不重复声明；
+   - 新类名全部避开旧 !important 钉死的旧名（tai-msg-ai/tai-textarea/tai-input-bar/
+     tai-cmd-block/tai-send-btn/...）；
+   - 全部规则以 `.tai-dropdown` 前缀（≥0,2,0）压过 styles-tsc 的 (0,1,0) base；
+     button 类规则写成 `.tai-dropdown button.tai-x`（0,2,1）与 align-controls 的
+     height:auto (0,2,1) 同特异性，靠运行时注入的最后加载序取胜。
+   - 颜色一律主题 token（--panel/--line/--ink/--accent/...），浅深主题自动跟随。
+   =========================================================================== */
+
+/* ---------- 容器（压过 styles-tsc 的深色玻璃底） ---------- */
+/* 高度：**内容自适应，最高撑满容器**（2026-11-10 还原）。
+   曾经改成 height:80%，结果抽屉下沿露出 20% 的 xterm 深色底
+   （.terminal-main-shell 的 --terminal-background = #0a0a0a），
+   看起来像"底下一块黑"，用户反馈还原。
+   现行为：内容少时抽屉矮，内容多时撑到 calc(100% - 8px)，不留缝。 */
+/* 高度（2026-11-10 定版）：撑满 100%
+   历史反复：
+     ① 内容自适应        → 内容少时抽屉矮，下方露出终端深色区（灰边）
+     ② height:80%        → 仍留 20% 缝
+     ③ calc(100% - 8px)  → 与 styles-tsc 的 top:4px 叠加后，上下各留 4px，
+                           实际是 96% 左右，仍然不是 100%（用户指出）
+   定版：直接把定位改成 top:0/bottom:0，高度 100%，不再用 calc 扣减。
+   这样抽屉四边完全贴合容器，滚动交给内部 .tai-messages。 */
+/* 尺寸与定位（2026-11-10 修正 —— 上一版定位完全错误）
+   ------------------------------------------------------------------
+   错误经过：我给 .tai-dropdown 写了 position:absolute + top/right + calc 高度，
+   但 AI 面板是挂在 .terminal-side-panel 里的：
+     · 宽屏（≥1024px）：侧板在 flex 流里与终端**并排**，占 320px
+     · 窄屏（<1024px）：侧板才 absolute 悬浮（见 align-s5-terminal.css §16）
+   我的 absolute 覆盖把并排模式破坏了 —— 面板脱流后飘到容器右下角，
+   而侧板占的 320px 变成一片空白（用户截图指出的问题）。
+
+   现在：不再声明 position / top / right / height。
+   · 宽屏：跟随侧板，flex 流内正常并排，height:100% 撑满
+   · 窄屏：由 §16 的媒体查询接管 absolute 悬浮
+   宽度由侧板的 flex-basis 控制，拖拽只改侧板宽度（见下方 .tai-resizer）。 */
+.tai-dropdown {
+  position: static;
+  min-width: 0;
+  /* 上下呼吸间距：用户要求像独立小窗那样有留白（2026-11-10）。
+     侧板是 flex 容器，用 margin 而不是改 height —— 
+     改 height 会因为父级高度含 padding 而算出误差，margin 永远是准的。 */
+  height: 100%;
+  max-height: 100%;
+  flex: 1 1 auto;
+  /* 留白由侧板 padding 提供，这里不再加 margin —— 否则 width:100% + margin
+     会超出父级宽度被裁（正是右侧内容消失的原因）。 */
+  margin: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong, #d4d4d4);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+}
+
+/* ---------- 上下文条 ---------- */
+.tai-dropdown .tai-ctx {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: none;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line, #eaeaea);
+}
+.tai-dropdown .tai-ctx-label {
+  font-size: var(--fs-xs);
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown button.tai-ctx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  height: 24px;
+  min-height: 24px;
+  padding: 2px 10px;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: 12px;
+  background: var(--panel-muted, #f5f5f5);
+  color: var(--ink-soft, #666);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.tai-dropdown button.tai-ctx-chip:hover:not(:disabled) {
+  border-color: var(--line-strong, #d4d4d4);
+  color: var(--ink, #171717);
+}
+.tai-dropdown button.tai-ctx-chip.on {
+  border-color: transparent;
+  background: var(--accent-soft, rgba(0, 112, 243, 0.08));
+  color: var(--accent, #0070f3);
+  font-weight: 550;
+}
+.tai-dropdown button.tai-ctx-chip:disabled {
+  opacity: 0.45;
+}
+.tai-dropdown .tai-ctx-chip-quote {
+  cursor: default;
+}
+
+/* ---------- 消息行（旧 tai-msg-ai 是 !important 钉死的气泡，改名规避） ---------- */
+.tai-dropdown .tai-row-user {
+  display: flex;
+  justify-content: flex-end;
+}
+.tai-dropdown .tai-user-bubble {
+  max-width: 88%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  padding: 9px 13px;
+  border-radius: var(--r-m, 10px);
+  border-bottom-right-radius: 4px;
+  background: var(--accent-soft, rgba(0, 112, 243, 0.08));
+  color: var(--ink, #171717);
+}
+.tai-dropdown .tai-user-text {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.tai-dropdown .tai-quote-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-2xs);
+  color: var(--accent, #0070f3);
+  white-space: nowrap;
+}
+.tai-dropdown .tai-row-ai {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.tai-dropdown .tai-ai-text {
+  margin: 0;
+  max-width: 100%;
+  font-size: var(--fs-xs);
+  line-height: 1.66;
+  color: var(--ink, #171717);
+  overflow-wrap: anywhere;
+}
+.tai-dropdown .tai-ai-text code {
+  font-family: var(--mono-font-family, monospace);
+  font-size: var(--fs-2xs);
+  padding: 0 4px;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: 4px;
+  background: var(--panel-muted, #f5f5f5);
+}
+.tai-dropdown .tai-ai-streaming .tai-ai-text {
+  color: var(--ink-soft, #666);
+}
+.tai-dropdown .tai-divider {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding: 6px 10px;
+  border-radius: var(--r-s, 8px);
+  background: var(--accent-soft, rgba(0, 112, 243, 0.08));
+  color: var(--accent, #0070f3);
+  font-size: var(--fs-2xs);
+}
+
+/* ---------- 命令卡：终端本体色（恒深色），强调按钮跟随 --accent ---------- */
+.tai-dropdown .tai-cmdlist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.tai-dropdown .tai-cmd-card {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, #ffffff 8%, transparent);
+  border-radius: var(--r-m, 10px);
+  background: var(--terminal-background, var(--shell, #0a0a0a));
+  color: var(--shell-ink, #d7dde5);
+  font-family: var(--mono-font-family, monospace);
+  font-size: var(--fs-2xs);
+}
+.tai-dropdown .tai-cmd-card-blocked {
+  border-color: color-mix(in srgb, var(--red, #dc2626) 45%, transparent);
+  opacity: 0.9;
+}
+.tai-dropdown .tai-cmd-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tai-dropdown .tai-cmd-prompt {
+  flex: none;
+  color: color-mix(in srgb, var(--green, #16a34a) 70%, #ffffff 30%);
+  font-weight: 550;
+}
+.tai-dropdown .tai-cmd-code {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: pre;
+  scrollbar-width: none;
+  color: inherit;
+}
+.tai-dropdown .tai-cmd-code::-webkit-scrollbar {
+  display: none;
+}
+.tai-dropdown .tai-cmd-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tai-dropdown button.tai-cmd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 22px;
+  min-height: 22px;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, #ffffff 12%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, #ffffff 5%, transparent);
+  color: var(--shell-mut, #5c6b7a);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.tai-dropdown button.tai-cmd-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, #ffffff 10%, transparent);
+  color: var(--shell-ink, #d7dde5);
+}
+.tai-dropdown button.tai-cmd-btn:disabled {
+  opacity: 0.4;
+}
+.tai-dropdown button.tai-cmd-btn-primary {
+  border-color: transparent;
+  background: var(--accent, #0070f3);
+  color: var(--on-accent, #ffffff);
+  font-weight: 550;
+}
+.tai-dropdown button.tai-cmd-btn-primary:hover:not(:disabled) {
+  background: var(--accent-strong, var(--accent, #0070f3));
+  color: var(--on-accent, #ffffff);
+}
+.tai-dropdown button.tai-cmd-btn-icon {
+  width: 22px;
+  padding: 2px 0;
+}
+.tai-dropdown .tai-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 9px;
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+}
+.tai-dropdown .tai-badge-safe {
+  color: color-mix(in srgb, var(--green, #16a34a) 65%, #ffffff 35%);
+  background: color-mix(in srgb, var(--green, #16a34a) 18%, transparent);
+}
+.tai-dropdown .tai-badge-info {
+  color: color-mix(in srgb, var(--accent, #0070f3) 70%, #ffffff 30%);
+  background: color-mix(in srgb, var(--accent, #0070f3) 18%, transparent);
+}
+.tai-dropdown .tai-badge-warn {
+  color: color-mix(in srgb, var(--amber, #d97706) 70%, #ffffff 30%);
+  background: color-mix(in srgb, var(--amber, #d97706) 20%, transparent);
+}
+.tai-dropdown .tai-badge-danger {
+  color: color-mix(in srgb, var(--red, #dc2626) 75%, #ffffff 25%);
+  background: color-mix(in srgb, var(--red, #dc2626) 22%, transparent);
+}
+.tai-dropdown .tai-cmd-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--shell-mut, #5c6b7a);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+}
+.tai-dropdown .tai-cmd-result {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed color-mix(in srgb, #ffffff 12%, transparent);
+}
+.tai-dropdown .tai-cmd-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tai-dropdown .tai-cmd-captured {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: color-mix(in srgb, var(--green, #16a34a) 60%, #ffffff 40%);
+  font-size: var(--fs-2xs);
+}
+.tai-dropdown .tai-cmd-foot .tai-cmd-btn-primary {
+  margin-left: auto;
+}
+.tai-dropdown .tai-cmd-output {
+  margin: 8px 0 0;
+  max-height: 140px;
+  overflow: auto;
+  padding: 7px 9px;
+  border-radius: var(--r-s, 7px);
+  background: color-mix(in srgb, #ffffff 4%, transparent);
+  color: color-mix(in srgb, var(--shell-ink, #d7dde5) 82%, transparent);
+  font-family: var(--mono-font-family, monospace);
+  font-size: var(--fs-2xs);
+  line-height: 1.6;
+  white-space: pre;
+}
+
+/* ---------- 输入区（composer 卡片） ---------- */
+/* 外层容器：只负责间距，**不带边框和背景**（2026-11-10）。
+   原来是「.tai-composer 一层边框 + .tai-composer-box 再来一层」，
+   两层叠在一起让底部露出灰色描边，看起来像多出一条底边。
+   现在只保留 .tai-composer-box 作为唯一的视觉盒子。 */
+.tai-dropdown .tai-composer {
+  flex: none;
+  /* 底部 margin 由 10px 收到 8px，与左右一致（2026-11-10）。
+     原来底部比左右多 2px，加上抽屉 height 取整，最下方会露出一条
+     与内部不同的色带（用户截图指出的"灰色底边距"）。 */
+  margin: 6px 8px 8px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  position: relative;
+}
+.tai-dropdown .tai-inputarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 38px;
+  padding: 10px 12px 4px;
+  border: none;
+  border-radius: var(--r-m, 10px) var(--r-m, 10px) 0 0;
+  background: transparent;
+  color: var(--ink, #171717);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  resize: none;
+  outline: none;
+}
+.tai-dropdown .tai-inputarea::placeholder {
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown .tai-inputarea:disabled {
+  opacity: 0.6;
+}
+/* 底部工具行（2026-11-10 第二次调整）
+   用户反馈：图标大文字小、垂直没居中、呼吸间距不统一。
+   统一规则：
+     · 所有子元素 line-height:1 且 align-items:center → 严格垂直居中
+     · 左（授权）/ 右（模型 + 发送）之间用 flex:1 的 spacer 分隔
+     · 图标统一 12px，与 10~11px 文字同视觉高
+     · 行高 26px 与发送按钮一致，三者中心线对齐 */
+.tai-dropdown .tai-comp-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px 7px 6px;
+  flex-wrap: nowrap;
+  min-height: 30px;
+}
+.tai-dropdown .tai-comp-bar > * {
+  align-self: center;
+}
+.tai-dropdown .tai-comp-spacer {
+  flex: 1;
+  min-width: 4px;
+}
+.tai-dropdown button.tai-attach {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  padding: 2px;
+  border: none;
+  border-radius: var(--r-s, 8px);
+  background: transparent;
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown button.tai-attach-on {
+  background: var(--accent-soft, rgba(0, 112, 243, 0.08));
+  color: var(--accent, #0070f3);
+}
+.tai-dropdown button.tai-attach:disabled {
+  opacity: 0.4;
+}
+.tai-dropdown .tai-quickrow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tai-dropdown .tai-quickrow::-webkit-scrollbar {
+  display: none;
+}
+.tai-dropdown button.tai-quick-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  padding: 2px;
+  border: none;
+  border-radius: var(--r-s, 8px);
+  background: transparent;
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown button.tai-quick-toggle:hover {
+  color: var(--ink, #171717);
+  background: var(--panel-muted, #f5f5f5);
+}
+.tai-dropdown button.tai-quick-toggle.on {
+  background: var(--accent-soft, rgba(0, 112, 243, 0.08));
+  color: var(--accent, #0070f3);
+}
+.tai-dropdown .tai-comp-spacer {
+  flex: 1 1 0%;
+}
+.tai-dropdown button.tai-qchip {
+  flex: none;
+  box-sizing: border-box;
+  height: 24px;
+  min-height: 24px;
+  padding: 2px 10px;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-soft, #666);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.tai-dropdown button.tai-qchip:hover:not(:disabled) {
+  color: var(--ink, #171717);
+  background: var(--panel-muted, #f5f5f5);
+}
+.tai-dropdown button.tai-qchip:disabled {
+  opacity: 0.45;
+}
+/* 发送 / 终止 / 等待 三态（2026-11-10 统一入口）
+   这里的 button 前缀保证压过 .tai-dropdown .tai-send（后面的规则同优先级）
+   —— 两条规则合并成这一处，避免 30px/26px 打架。 */
+.tai-dropdown button.tai-send,
+.tai-dropdown .tai-send {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  /* 尺寸锁定：抽屉里这枚按钮必须和授权/模型按钮同高（26px），
+     否则一眼看去"图标大、文字小"。用 !important 兜住任何全局 button 规则。 */
+  width: 26px !important;
+  height: 26px !important;
+  min-width: 26px !important;
+  min-height: 26px !important;
+  max-width: 26px;
+  max-height: 26px;
+  padding: 0 !important;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent, #3b6b5a);
+  color: var(--on-accent, #ffffff);
+  transition: background 0.15s ease;
+}
+.tai-dropdown button.tai-send:hover:not(:disabled) {
+  background: var(--accent-strong, #2e5748);
+  color: #ffffff;
+}
+.tai-dropdown button.tai-send:disabled {
+  background: #d8dcd6;
+  color: #ffffff;
+  opacity: 1;
+  cursor: not-allowed;
+}
+/* 等待态：淡底转圈，不可点 */
+.tai-dropdown .tai-send-wait {
+  background: var(--panel-muted, #f5f5f5);
+  color: var(--ink-muted, #8f8f8f);
+  cursor: default;
+}
+/* 终止态：深色实心圆 + 白方块 */
+.tai-dropdown button.tai-send-stop {
+  background: var(--ink, #171717);
+}
+.tai-dropdown button.tai-send-stop:hover {
+  background: #000000;
+}
+.tai-dropdown .tai-send-square {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: #ffffff;
+  display: block;
+}
+.tai-dropdown .tai-send svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ---------- 对话内模型选择器 ---------- */
+.tai-dropdown button.tai-model-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 24px;
+  min-height: 24px;
+  max-width: 40%;
+  padding: 2px 9px;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: 12px;
+  background: var(--panel-muted, #f5f5f5);
+  color: var(--ink, #171717);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  white-space: nowrap;
+  flex: none;
+}
+.tai-dropdown button.tai-model-btn:hover:not(:disabled),
+.tai-dropdown button.tai-model-btn.on {
+  border-color: var(--accent, #0070f3);
+  color: var(--accent, #0070f3);
+}
+.tai-dropdown button.tai-model-btn:disabled {
+  opacity: 0.45;
+}
+.tai-dropdown .tai-model-btn-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--mono-font-family, monospace);
+}
+.tai-dropdown .tai-model-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: 288px;
+  max-width: min(288px, calc(100vw - 40px));
+  background: var(--panel, #fff);
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: var(--r-m, 12px);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+}
+.tai-dropdown .tai-model-pop-hd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px 6px;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown .tai-model-pop-list {
+  max-height: 262px;
+  overflow-y: auto;
+  padding: 0 6px 6px;
+}
+.tai-dropdown .tai-model-pop-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 6px 3px;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown .tai-model-pop-group .proto {
+  font-size: var(--fs-2xs);
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.tai-dropdown .tai-model-pop-empty {
+  padding: 6px 8px;
+  font-size: var(--fs-2xs);
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown button.tai-model-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 8px;
+  border: none;
+  border-radius: var(--r-s, 8px);
+  background: transparent;
+  color: var(--ink, #171717);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  text-align: left;
+}
+.tai-dropdown button.tai-model-row:hover {
+  background: var(--panel-muted, #f5f5f5);
+}
+.tai-dropdown .tai-model-row .mono {
+  font-family: var(--mono-font-family, monospace);
+  font-size: var(--fs-2xs);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tai-dropdown .tai-model-row .check {
+  margin-left: auto;
+  color: var(--accent, #0070f3);
+  flex: none;
+}
+.tai-dropdown button.tai-model-row.on {
+  color: var(--accent, #0070f3);
+  font-weight: 550;
+}
+.tai-dropdown .tai-model-pop-ft {
+  display: flex;
+  border-top: 1px solid var(--line, #eaeaea);
+}
+.tai-dropdown .tai-model-pop-ft button {
+  flex: 1 1 0%;
+  box-sizing: border-box;
+  height: 32px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted, #8f8f8f);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.tai-dropdown .tai-model-pop-ft button:hover {
+  color: var(--accent, #0070f3);
+  background: var(--panel-muted, #f5f5f5);
+}
+
+/* ---------- AI 设置面板（tai-set-*） ---------- */
+.tai-dropdown .tai-set-tabs {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  margin: 10px 12px 0;
+  padding: 2px;
+  border-radius: var(--r-s, 8px);
+  background: var(--panel-muted, #f5f5f5);
+}
+.tai-dropdown .tai-set-tabs button {
+  flex: 1 1 0%;
+  box-sizing: border-box;
+  height: 26px;
+  min-height: 26px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: calc(var(--r-s, 8px) - 2px);
+  background: transparent;
+  color: var(--ink-muted, #8f8f8f);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.tai-dropdown .tai-set-tabs button.on {
+  background: var(--panel, #fff);
+  color: var(--ink, #171717);
+  font-weight: 550;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+.tai-dropdown .tai-set-body {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tai-dropdown .tai-set-body[hidden] {
+  display: none;
+}
+.tai-dropdown .tai-set-sec {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown .tai-set-sec .n {
+  margin-left: auto;
+}
+.tai-dropdown .tai-set-p {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: var(--r-m, 10px);
+  background: var(--panel, #fff);
+}
+.tai-dropdown .tai-set-p.is-default {
+  border-color: var(--accent, #0070f3);
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(0, 112, 243, 0.08));
+}
+.tai-dropdown .tai-set-p-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.tai-dropdown .tai-set-p-row .sp {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.tai-dropdown .tai-set-p-name {
+  flex: none;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--ink, #171717);
+}
+.tai-dropdown .tai-set-p-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--ink-muted, #8f8f8f);
+  white-space: nowrap;
+}
+.tai-dropdown .tai-set-p-meta > * {
+  flex: none;
+}
+.tai-dropdown .tai-set-p-meta .host {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-family: var(--mono-font-family, monospace);
+  font-size: var(--fs-2xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tai-dropdown .tai-set-radio {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-strong, #d4d4d4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.tai-dropdown .tai-set-p.is-default .tai-set-radio {
+  border-color: var(--accent, #0070f3);
+}
+.tai-dropdown .tai-set-p.is-default .tai-set-radio::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent, #0070f3);
+}
+.tai-dropdown .tai-set-defbadge {
+  flex: none;
+  font-size: var(--fs-2xs);
+  color: var(--accent, #0070f3);
+  background: var(--accent-soft, rgba(0, 112, 243, 0.08));
+  border-radius: 9px;
+  padding: 1px 8px;
+}
+.tai-dropdown .tai-set-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.tai-dropdown .tai-set-dot.ok {
+  background: var(--green, #16a34a);
+}
+.tai-dropdown .tai-set-dot.na {
+  background: var(--ink-muted, #8f8f8f);
+  opacity: 0.5;
+}
+.tai-dropdown button.tai-set-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 36px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px dashed var(--line-strong, #d4d4d4);
+  border-radius: var(--r-m, 10px);
+  background: transparent;
+  color: var(--ink-muted, #8f8f8f);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.tai-dropdown button.tai-set-add:hover {
+  color: var(--accent, #0070f3);
+  border-color: var(--accent, #0070f3);
+}
+.tai-dropdown .tai-set-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: var(--r-m, 10px);
+  background: var(--panel-muted, #f5f5f5);
+}
+.tai-dropdown .tai-set-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.tai-dropdown .tai-set-field > span {
+  font-size: var(--fs-xs);
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown .tai-set-field .row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.tai-dropdown .tai-set-input {
+  box-sizing: border-box;
+  height: 32px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: var(--r-s, 7px);
+  background: var(--panel, #fff);
+  color: var(--ink, #171717);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  min-width: 0;
+}
+.tai-dropdown .tai-set-input:focus {
+  outline: none;
+  border-color: var(--accent, #0070f3);
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(0, 112, 243, 0.08));
+}
+.tai-dropdown .tai-set-mono {
+  font-family: var(--mono-font-family, monospace);
+  font-size: var(--fs-2xs);
+}
+.tai-dropdown .tai-set-proto {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: var(--r-s, 8px);
+  background: var(--panel, #fff);
+}
+.tai-dropdown .tai-set-proto button {
+  flex: 1 1 0%;
+  box-sizing: border-box;
+  height: 24px;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: calc(var(--r-s, 8px) - 2px);
+  background: transparent;
+  color: var(--ink-muted, #8f8f8f);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.tai-dropdown .tai-set-proto button.on {
+  background: var(--accent, #0070f3);
+  color: var(--on-accent, #ffffff);
+  font-weight: 550;
+}
+.tai-dropdown .tai-set-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  font-size: var(--fs-2xs);
+  line-height: 1.5;
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown .tai-set-hint svg {
+  flex: none;
+  margin-top: 2px;
+}
+.tai-dropdown .tai-set-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tai-dropdown button.tai-set-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-sizing: border-box;
+  height: 30px;
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: var(--r-s, 7px);
+  background: var(--panel, #fff);
+  color: var(--ink, #171717);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.tai-dropdown button.tai-set-btn:hover:not(:disabled) {
+  border-color: var(--accent, #0070f3);
+  color: var(--accent, #0070f3);
+}
+.tai-dropdown button.tai-set-btn:disabled {
+  opacity: 0.45;
+}
+.tai-dropdown button.tai-set-btn.primary {
+  border-color: transparent;
+  background: var(--accent, #0070f3);
+  color: var(--on-accent, #ffffff);
+  font-weight: 550;
+}
+.tai-dropdown button.tai-set-btn.primary:hover:not(:disabled) {
+  background: var(--accent-strong, var(--accent, #0070f3));
+  color: var(--on-accent, #ffffff);
+}
+.tai-dropdown .tai-set-test {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-xs);
+}
+.tai-dropdown .tai-set-test.ok {
+  color: var(--green, #16a34a);
+}
+.tai-dropdown .tai-set-test.err {
+  color: var(--red, #dc2626);
+}
+.tai-dropdown .tai-set-test .lat {
+  font-family: var(--mono-font-family, monospace);
+}
+.tai-dropdown .tai-set-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.tai-dropdown button.tai-set-mchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  height: 24px;
+  min-height: 24px;
+  padding: 2px 10px;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: 12px;
+  background: var(--panel, #fff);
+  color: var(--ink-muted, #8f8f8f);
+  font-family: var(--mono-font-family, monospace);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.tai-dropdown button.tai-set-mchip.on {
+  border-color: transparent;
+  background: var(--accent-soft, rgba(0, 112, 243, 0.08));
+  color: var(--accent, #0070f3);
+  font-weight: 550;
+}
+.tai-dropdown .tai-set-mchip-add {
+  height: 24px;
+  min-height: 24px;
+  padding: 2px 9px;
+  flex: 1 1 120px;
+  border-style: dashed;
+}
+.tai-dropdown .tai-set-srow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: var(--r-m, 10px);
+  background: var(--panel, #fff);
+}
+.tai-dropdown .tai-set-srow .lbl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 550;
+  color: var(--ink, #171717);
+}
+.tai-dropdown .tai-set-srow .lbl .val {
+  margin-left: auto;
+  font-family: var(--mono-font-family, monospace);
+  font-size: var(--fs-xs);
+  color: var(--accent, #0070f3);
+}
+.tai-dropdown .tai-set-srow .desc {
+  font-size: var(--fs-2xs);
+  line-height: 1.55;
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown .tai-set-range {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line, #eaeaea);
+  outline: none;
+}
+.tai-dropdown .tai-set-range::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: none;
+  background: var(--accent, #0070f3);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.tai-dropdown .tai-set-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent, #0070f3);
+}
+.tai-dropdown .tai-set-switch {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin-left: auto;
+  border: none;
+  border-radius: 10px;
+  background: var(--line-strong, #d4d4d4);
+  transition: background 0.15s;
+}
+.tai-dropdown .tai-set-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--panel, #fff);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: left 0.15s;
+}
+.tai-dropdown .tai-set-switch.on {
+  background: var(--accent, #0070f3);
+}
+.tai-dropdown .tai-set-switch.on::after {
+  left: 16px;
+}
+
+/* ---------- 工具行 AI 开关高亮（在抽屉外，需同位 !important 压过旧硬编码） ---------- */
+.tai-toggle-active {
+  color: var(--accent, #0070f3) !important;
+}
+.theme-modern .terminal-toolbar-button.tai-toggle-active {
+  color: var(--accent, #0070f3) !important;
+}
+
+/* ---------- 窄侧板收缩保护 ---------- */
+@media (max-width: 420px) {
+  .tai-dropdown .tai-cmd-row .tai-badge {
+    display: none;
+  }
+}
+
+/* ---------- 头部操作按钮（2026-11-10 改） ----------
+   styles-tsc.css:803 给 .tai-hdr-btn 加了 1px 边框 + 28px 尺寸，
+   在浅色底上看起来像三个小方块，喧宾夺主。改为标准 icon 按钮：
+   纯图标、无边框、无背景、26px 热区，hover 才有淡底。
+   选择器加 .tai-dropdown 前缀 (0,2,0) 压过 styles-tsc 的 (0,1,0)。 */
+.tai-dropdown .tai-hdr-btn {
+  width: 26px;
+  height: 26px;
+  border: none;
+  background: none;
+  border-radius: 6px;
+  color: var(--ink-muted, #8f8f8f);
+  box-shadow: none;
+}
+.tai-dropdown .tai-hdr-btn:hover {
+  background: var(--panel-muted, #f5f5f5);
+  border: none;
+  color: var(--ink, #171717);
+}
+.tai-dropdown .tai-hdr-btn:disabled {
+  opacity: 0.35;
+  background: none;
+}
+.tai-dropdown .tai-hdr-btn:disabled:hover {
+  background: none;
+  color: var(--ink-muted, #8f8f8f);
+}
+/* 「新对话」原本带蓝色底（tai-hdr-btn-chat），也是破坏简洁的因素。
+   改为与其它图标一致，仅 hover 时给 accent 淡底提示它是主操作。 */
+.tai-dropdown .tai-hdr-btn-chat {
+  width: 26px;
+  min-width: 0;
+  padding: 0;
+  gap: 0;
+  color: var(--ink-soft, #666);
+  background: none;
+  border: none;
+}
+.tai-dropdown .tai-hdr-btn-chat:hover:not(:disabled) {
+  background: var(--accent-soft, rgba(59, 107, 90, 0.1));
+  color: var(--accent, #3b6b5a);
+  border: none;
+}
+/* 图标本体统一 15px，与标题字号协调 */
+.tai-dropdown .tai-hdr-btn svg {
+  width: 15px;
+  height: 15px;
+}
+/* 顶部模型 tag 已移除 —— 底部输入框内已有模型选择 */
+
+/* ---------- 输入区一体化（2026-11-10） ----------
+   之前 .tai-inputarea 与 .tai-comp-bar 各自带边框，视觉像两个控件拼接。
+   现在统一装进 .tai-composer-box：textarea 与工具行都去掉自己的边框，
+   只由外层盒子提供唯一的边框，聚焦时整盒子一起响应。 */
+.tai-dropdown .tai-composer-box {
+  border: 1px solid var(--line-strong, #d4d4d4);
+  border-radius: 11px;
+  background: var(--panel, #ffffff);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  /* 注意：这里**不能** overflow:hidden —— 授权下拉与模型弹层都是
+     向上绝对定位在盒子内部，裁剪后会被切掉（用户 2026-11-10 反馈
+     「左侧需授权下拉框显示不全」就是这个原因）。
+     圆角靠子元素的 border-radius 自己处理。 */
+  position: relative;
+}
+.tai-dropdown .tai-composer-box:focus-within {
+  border-color: var(--accent, #3b6b5a);
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(59, 107, 90, 0.1));
+}
+/* textarea：去掉自身边框与底色，融入盒子 */
+.tai-dropdown .tai-composer-box .tai-inputarea {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 9px 11px 4px;
+  min-height: 38px;
+  width: 100%;
+  resize: none;
+  outline: none;
+}
+/* 工具行：不再是独立卡片 */
+.tai-dropdown .tai-composer-box .tai-comp-bar {
+  border: none !important;
+  background: transparent !important;
+  padding: 4px 8px 7px 9px;
+  gap: 4px;
+}
+/* 快捷追问行（Zap 展开）：也放进盒子内部 */
+.tai-dropdown .tai-composer-box .tai-quickrow {
+  padding: 0 9px 6px;
+  gap: 4px;
+}
+
+
+/* ---------- 授权模式下拉（2026-11-10，第二次修正） ----------
+   上一版的问题（用户截图指出）：
+     ① 名称与说明文字重叠 —— 被 .tai-dropdown button 的 line-height:1 压扁
+     ② icon 比文字大，视觉重心偏
+     ③ icon / 文字 / 对勾之间没有呼吸间距
+     ④ hover 区域贴边，没有内缩呼吸
+   本版规则：
+     · 所有按钮文字行高显式声明，并加 !important 压过全局 button 规则
+     · icon 11px，与 11px 正文同高；用 flex 中心对齐
+     · 三段式间距：padding 8/10、gap 8、行间距 2
+     · hover 底色为圆角内缩块（inset 靠 padding 撑开，不改宽度）
+   ------------------------------------------------------------ */
+.tai-dropdown .tai-auth-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+/* 触发按钮：图标 + 文字 + 箭头 三者垂直居中 */
+/* 触发按钮：图标 / 文字 / 箭头 三者严格垂直居中（2026-11-10 第三次修正）
+   之前混用了两套做法 —— align-items:center 已把文字盒居中，
+   又给文字加了 transform:translateY(-0.5px) 微调，等于推歪了。
+   现在统一用 grid + place-items:center：
+   每个子项在自己的格子里居中，不再依赖基线或手调偏移。 */
+.tai-dropdown button.tai-auth-btn {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  align-items: center;      /* 行内垂直居中 */
+  justify-items: center;    /* 每格水平居中 */
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px 0 6px;
+  border-radius: 7px;
+  border: none;
+  background: none;
+  color: var(--ink-soft, #666);
+  font-size: var(--fs-2xs);
+  line-height: 1 !important;
+  white-space: nowrap;
+}
+.tai-dropdown button.tai-auth-btn:hover {
+  background: var(--panel-muted, #f5f5f5);
+  color: var(--ink, #171717);
+}
+/* 三个子项都设为块级 + 自身居中，尺寸取整数避免半像素 */
+.tai-dropdown .tai-auth-btn > svg {
+  display: block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.tai-dropdown .tai-auth-label {
+  display: block;
+  line-height: 1 !important;
+  /* 关键：不再用 translateY 微调。中文字形在 line-height:1 的盒子里
+     本身居中，加偏移只会把基线推歪（用户截图指出的正是这个）。
+     grid 的 align-items:center 已经把它对齐到图标中心。 */
+}
+.tai-dropdown .tai-auth-cv {
+  display: block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  opacity: 0.6;
+  margin-left: 1px;
+}
+/* 三档图标色 */
+.tai-dropdown .tai-auth-readonly > svg:first-child { color: #6b7280; }
+.tai-dropdown .tai-auth-ask > svg:first-child { color: #8a6d3b; }
+.tai-dropdown .tai-auth-auto > svg:first-child { color: var(--accent, #3b6b5a); }
+
+/* ---- 弹出层 ---- */
+.tai-dropdown .tai-auth-pop {
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 0;
+  z-index: 300;
+  width: 232px;
+  max-width: calc(100vw - 40px);
+  padding: 4px;
+  background: var(--panel, #ffffff);
+  border: 1px solid var(--line-strong, #d4d4d4);
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05);
+}
+.tai-dropdown .tai-auth-pop::after {
+  content: "";
+  position: absolute;
+  bottom: -4px;
+  left: 15px;
+  width: 8px;
+  height: 8px;
+  background: var(--panel, #ffffff);
+  border-right: 1px solid var(--line-strong, #d4d4d4);
+  border-bottom: 1px solid var(--line-strong, #d4d4d4);
+  transform: rotate(45deg);
+}
+.tai-dropdown .tai-auth-pop-hd {
+  padding: 6px 10px 4px;
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted, #8f8f8f);
+  font-family: var(--mono-font-family, monospace);
+}
+
+/* ---- 选项：图标 / 文字块 / 对勾 三段，垂直居中 ---- */
+.tai-dropdown button.tai-auth-item {
+  display: flex;
+  align-items: center;          /* 图标与文字块中心对齐，不再 flex-start */
+  gap: 8px;                     /* 图标→文字 的呼吸间距 */
+  width: 100%;
+  padding: 7px 9px;             /* 上下 7、左右 9，hover 块留得出内缩 */
+  border-radius: 7px;
+  border: none;
+  background: none;
+  text-align: left;
+  color: var(--ink-soft, #666);
+  font-size: var(--fs-2xs);
+  /* 关键：压过全局 button 的 line-height:1，否则两行文字会叠在一起 */
+  line-height: 1.5 !important;
+}
+.tai-dropdown button.tai-auth-item:hover {
+  background: var(--panel-muted, #f5f5f5);
+  color: var(--ink, #171717);
+}
+.tai-dropdown button.tai-auth-item.on {
+  background: var(--accent-soft, rgba(59, 107, 90, 0.1));
+  color: var(--accent, #3b6b5a);
+}
+/* 左侧状态图标：12px，与第一行文字同高 */
+.tai-dropdown .tai-auth-item > svg:first-child {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+/* 文字块：名称 + 说明，两行 */
+.tai-dropdown .tai-auth-item .dt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;                     /* 名称与说明之间的呼吸间距 */
+}
+.tai-dropdown .tai-auth-item .dn {
+  display: block;
+  line-height: 1.35 !important;
+  font-size: var(--fs-2xs);
+}
+.tai-dropdown .tai-auth-item.on .dn {
+  font-weight: 600;
+}
+.tai-dropdown .tai-auth-item .ds {
+  display: block;
+  line-height: 1.35 !important;
+  font-size: 9.5px;
+  font-weight: 400;
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown .tai-auth-item .ck {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  color: var(--accent, #3b6b5a);
+}
+
+/* ---------- 模型选择：去掉边框，改为无框胶囊 ---------- */
+/* 模型选择：与授权按钮同一套 grid 对齐，保证底部三个控件基线一致 */
+.tai-dropdown .tai-composer-box .tai-model-btn {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  align-items: center;
+  justify-items: center;
+  border: none !important;
+  background: none !important;
+  box-shadow: none !important;
+  height: 26px;                   /* 与授权按钮、发送键同高 */
+  padding: 0 6px;
+  border-radius: 7px;
+  color: var(--ink-soft, #666);
+  font-size: 10px;
+  line-height: 1 !important;
+  font-family: var(--mono-font-family, monospace);
+  gap: 4px;
+  max-width: 138px;
+}
+/* 名称与箭头都是块级，去掉内联基线的干扰 */
+.tai-dropdown .tai-composer-box .tai-model-btn-name {
+  display: block;
+  line-height: 1 !important;
+}
+.tai-dropdown .tai-composer-box .tai-model-cv {
+  display: block;
+  width: 9px;
+  height: 9px;
+  flex: none;
+}
+.tai-dropdown .tai-composer-box .tai-model-btn:hover:not(:disabled) {
+  background: var(--panel-muted, #f5f5f5) !important;
+  color: var(--ink, #171717);
+}
+.tai-dropdown .tai-composer-box .tai-model-btn.on {
+  background: var(--panel-muted, #f5f5f5) !important;
+}
+.tai-dropdown .tai-composer-box .tai-model-btn-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* ============================================================
+   命令卡折叠行（tai-step-*，2026-11-10 新增）
+   旧 .tai-cmd-* 大卡片规则保留未删，便于回滚；组件已不再使用它们。
+   目标：折叠态一行 ~24px；展开后是浅色代码块（不是纯黑终端）。
+   ============================================================ */
+.tai-dropdown .tai-step {
+  border-radius: 8px;
+  border: 1px solid transparent;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.tai-dropdown .tai-step:hover {
+  background: #fbfbfa;
+}
+.tai-dropdown .tai-step.is-open {
+  border-color: var(--line, #eaeaea);
+  background: var(--panel, #ffffff);
+}
+
+/* 折叠头：一行 */
+.tai-dropdown button.tai-step-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: none;
+  background: none;
+  border-radius: 7px;
+  text-align: left;
+  font-size: var(--fs-2xs);
+  line-height: 1.5;
+  color: var(--ink-soft, #666);
+}
+.tai-dropdown button.tai-step-head:hover {
+  background: var(--panel-muted, #f5f5f5);
+}
+/* 状态符：✓ ✗ ○ ▸ 四选一 */
+.tai-dropdown .tai-step-ic {
+  flex: none;
+  width: 12px;
+  text-align: center;
+  font-size: 10px;
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown .tai-step-ok .tai-step-ic { color: var(--green, #0a7b3e); }
+.tai-dropdown .tai-step-err .tai-step-ic { color: var(--red, #d41313); }
+.tai-dropdown .tai-step-run .tai-step-ic { color: var(--accent, #3b6b5a); }
+.tai-dropdown .tai-step-warn .tai-step-ic { color: var(--amber, #b45309); }
+
+.tai-dropdown .tai-step-kind {
+  flex: none;
+  color: var(--ink-soft, #666);
+  white-space: nowrap;
+}
+.tai-dropdown .tai-step-state {
+  flex: none;
+  color: var(--ink-muted, #8f8f8f);
+  white-space: nowrap;
+}
+.tai-dropdown .tai-step-run .tai-step-state { color: var(--accent, #3b6b5a); }
+.tai-dropdown .tai-step-err .tai-step-txt { color: #b05a5a; }
+/* 命令摘要：等宽 + 单行省略 */
+.tai-dropdown .tai-step-txt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono-font-family, monospace);
+  font-size: 10.5px;
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown .tai-step-chev {
+  flex: none;
+  color: #c0c4c9;
+  display: grid;
+  place-items: center;
+  transition: transform 0.15s ease;
+}
+.tai-dropdown .tai-step.is-open .tai-step-chev {
+  transform: rotate(180deg);
+}
+
+/* 展开区 */
+.tai-dropdown .tai-step-body {
+  margin: 2px 6px 6px 20px;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--panel, #ffffff);
+}
+/* 命令行 */
+.tai-dropdown .tai-step-cmd {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--panel-muted, #f5f5f5);
+  border-bottom: 1px solid var(--line, #eaeaea);
+  font-family: var(--mono-font-family, monospace);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+.tai-dropdown .tai-step-cmd .p {
+  flex: none;
+  color: var(--green, #0a7b3e);
+  user-select: none;
+  font-weight: 600;
+}
+.tai-dropdown .tai-step-cmd .t {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink, #171717);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.tai-dropdown button.tai-step-cmd .cp,
+.tai-dropdown .tai-step-cmd .cp {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: none;
+  border-radius: 4px;
+  color: var(--ink-muted, #8f8f8f);
+}
+.tai-dropdown .tai-step-cmd .cp:hover {
+  background: #e9ece5;
+  color: var(--ink, #171717);
+}
+
+/* 输出：浅色代码块（GitHub light 配色），不是纯黑终端 */
+.tai-dropdown .tai-step-out {
+  margin: 0;
+  padding: 7px 9px;
+  max-height: 150px;
+  overflow: auto;
+  background: #f7f8f6;
+  color: #2b2f2a;
+  font-family: var(--mono-font-family, monospace);
+  font-size: 10px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.tai-dropdown .tai-step-out::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.tai-dropdown .tai-step-out::-webkit-scrollbar-thumb {
+  background: #cfd3cc;
+  border-radius: 4px;
+}
+
+/* 卡脚 */
+.tai-dropdown .tai-step-ft {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line, #eaeaea);
+  background: var(--panel, #ffffff);
+}
+.tai-dropdown .tai-step-ft .sp {
+  flex: 1;
+  min-width: 0;
+}
+.tai-dropdown .tai-step-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9.5px;
+  color: var(--ink-muted, #8f8f8f);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tai-dropdown .tai-step-ok .tai-step-hint { color: var(--green, #0a7b3e); }
+.tai-dropdown .tai-step-warn .tai-step-hint { color: var(--amber, #b45309); }
+.tai-dropdown .tai-step-err .tai-step-hint { color: var(--red, #d41313); }
+/* 卡脚按钮 */
+.tai-dropdown button.tai-step-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 21px;
+  padding: 0 8px;
+  flex: none;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: 5px;
+  background: var(--panel, #ffffff);
+  color: var(--ink-soft, #666);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+.tai-dropdown button.tai-step-btn:hover:not(:disabled) {
+  background: var(--panel-muted, #f5f5f5);
+  color: var(--ink, #171717);
+  border-color: var(--line-strong, #d4d4d4);
+}
+.tai-dropdown button.tai-step-btn:disabled {
+  opacity: 0.45;
+}
+.tai-dropdown button.tai-step-btn-pri {
+  background: var(--accent, #3b6b5a);
+  border-color: transparent;
+  color: #ffffff;
+  font-weight: 600;
+}
+.tai-dropdown button.tai-step-btn-pri:hover:not(:disabled) {
+  background: var(--accent-strong, #2e5748);
+  color: #ffffff;
+}
+
+/* 命令卡外层与助手消息之间的间距收紧（原来大卡片间距太大） */
+.tai-dropdown .tai-cmdlist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 3px 0;
+}
+/* 模型箭头颜色略淡，与授权箭头一致 */
+.tai-dropdown .tai-composer-box .tai-model-cv {
+  opacity: 0.65;
+}
+
+/* ============================================================
+   Markdown 渲染（tai-md-*，2026-11-10）
+   Streamdown 输出的是标准 HTML 标签，这里用本项目 token 重新定样式，
+   与抽屉的浅色主题一致。代码块配色沿用 GitHub light。
+   ============================================================ */
+.tai-dropdown .tai-md {
+  font-size: var(--fs-2xs);
+  line-height: 1.75;
+  color: var(--ink-soft, #666);
+  word-break: break-word;
+  /* 流式输出时避免文字抖动 */
+  overflow-anchor: none;
+}
+/* 段落：紧凑但保留呼吸 */
+.tai-dropdown .tai-md .tai-md-p {
+  margin: 0 0 6px;
+}
+.tai-dropdown .tai-md .tai-md-p:last-child {
+  margin-bottom: 0;
+}
+/* 粗体/斜体 */
+.tai-dropdown .tai-md strong {
+  color: var(--ink, #171717);
+  font-weight: 650;
+}
+.tai-dropdown .tai-md em {
+  font-style: italic;
+}
+/* 行内代码 */
+.tai-dropdown .tai-md .tai-md-code {
+  padding: 1px 4px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: var(--panel-muted, #f5f5f5);
+  border: 1px solid var(--line, #eaeaea);
+  font-family: var(--mono-font-family, monospace);
+  font-size: 0.94em;
+  color: #b0534a;
+}
+/* 代码块容器 */
+.tai-dropdown .tai-md .tai-md-block {
+  margin: 6px 0;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f7f8f6;
+}
+.tai-dropdown .tai-md .tai-md-block-hd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  background: var(--panel-muted, #f5f5f5);
+  border-bottom: 1px solid var(--line, #eaeaea);
+}
+.tai-dropdown .tai-md .tai-md-lang {
+  font-family: var(--mono-font-family, monospace);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-muted, #8f8f8f);
+  line-height: 1;
+}
+.tai-dropdown .tai-md .tai-md-block-sp {
+  flex: 1;
+}
+.tai-dropdown button.tai-md-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: none;
+  border-radius: 4px;
+  color: var(--ink-muted, #8f8f8f);
+  cursor: pointer;
+}
+.tai-dropdown button.tai-md-copy:hover {
+  background: #e9ece5;
+  color: var(--ink, #171717);
+}
+/* 代码正文：浅色，等宽 */
+.tai-dropdown .tai-md .tai-md-pre {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 220px;
+  overflow: auto;
+  background: #f7f8f6;
+  color: #2b2f2a;
+  font-family: var(--mono-font-family, monospace);
+  font-size: 10px;
+  line-height: 1.7;
+  white-space: pre;
+}
+.tai-dropdown .tai-md .tai-md-pre::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.tai-dropdown .tai-md .tai-md-pre::-webkit-scrollbar-thumb {
+  background: #cfd3cc;
+  border-radius: 4px;
+}
+/* 列表 */
+.tai-dropdown .tai-md .tai-md-ul,
+.tai-dropdown .tai-md .tai-md-ol {
+  margin: 0 0 6px;
+  padding-left: 18px;
+}
+.tai-dropdown .tai-md .tai-md-ul {
+  list-style: disc;
+}
+.tai-dropdown .tai-md .tai-md-ol {
+  list-style: decimal;
+}
+.tai-dropdown .tai-md .tai-md-li {
+  margin: 1px 0;
+  line-height: 1.7;
+}
+.tai-dropdown .tai-md .tai-md-li::marker {
+  color: var(--ink-muted, #8f8f8f);
+}
+/* 标题：三档 */
+.tai-dropdown .tai-md .tai-md-h {
+  font-weight: 650;
+  color: var(--ink, #171717);
+  line-height: 1.5;
+  margin: 8px 0 4px;
+}
+.tai-dropdown .tai-md .tai-md-h1 { font-size: 13px; }
+.tai-dropdown .tai-md .tai-md-h2 { font-size: 12px; }
+.tai-dropdown .tai-md .tai-md-h3 { font-size: var(--fs-2xs); }
+.tai-dropdown .tai-md .tai-md-h:first-child { margin-top: 0; }
+/* 引用 */
+.tai-dropdown .tai-md .tai-md-quote {
+  margin: 6px 0;
+  padding: 2px 0 2px 9px;
+  border-left: 2px solid var(--line-strong, #d4d4d4);
+  color: var(--ink-muted, #8f8f8f);
+}
+/* 分隔线 */
+.tai-dropdown .tai-md .tai-md-hr {
+  margin: 8px 0;
+  border: none;
+  border-top: 1px solid var(--line, #eaeaea);
+}
+/* 表格 */
+.tai-dropdown .tai-md .tai-md-table-wrap {
+  margin: 6px 0;
+  overflow-x: auto;
+  border: 1px solid var(--line, #eaeaea);
+  border-radius: 7px;
+}
+.tai-dropdown .tai-md .tai-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10px;
+}
+.tai-dropdown .tai-md .tai-md-table th,
+.tai-dropdown .tai-md .tai-md-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line, #eaeaea);
+  text-align: left;
+}
+.tai-dropdown .tai-md .tai-md-table th {
+  background: var(--panel-muted, #f5f5f5);
+  font-weight: 600;
+  color: var(--ink, #171717);
+}
+.tai-dropdown .tai-md .tai-md-table tr:last-child td {
+  border-bottom: none;
+}
+/* 链接 */
+.tai-dropdown .tai-md .tai-md-link {
+  color: var(--accent, #3b6b5a);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ============================================================
+   最小化悬浮球 + 宽度拖拽（2026-11-10）
+   ============================================================ */
+
+/* 悬浮球：圆形按钮，贴在抽屉原来的左下角位置。
+   选它而不是窄旁条 —— 不占终端宽度，不遮挡正文。 */
+/* 悬浮球：最小化后的形态。
+   位置：挂在 .terminal-side-panel 内（该元素 position:relative 时相对它定位；
+   宽屏下侧板在 flex 流里，球会显示在终端正文区右下角，而不是窗口右下角 —— 
+   上一版绝对定位到 body 坐标系，结果飘到终端外面去了（用户截图）。 */
+/* ============================================================
+   最小化悬浮球（2026-11-10 重设计）
+   ------------------------------------------------------------
+   用户反馈：之前的 hover 是"单纯放大"，生硬且廉价。
+   本版改用**物理隐喻**：球像真的被托起来 ——
+     · 只做位移（translateY），不做缩放
+     · 阴影随之扩散变淡（远距模糊光晕 + 近距实影两层）
+     · 边缘一圈柔光渐显，暗示"被点亮"
+     · 图标缓慢自转，呼吸感来自动画而不是尺寸
+   动效清单：
+     · idle      ：光晕呼吸 3.2s（很轻，不抢注意力）
+     · hover     ：上浮 4px + 阴影扩散 + 图标 200ms 缓转 12° + 光晕收束
+     · active    ：落回 1px（按下感）
+     · 最小化进入：从中心弹出（scale 仅用于入场，不用于 hover）
+   ============================================================ */
+.tai-dropdown-orb,
+.tai-orb {
+  /* 侧栏在最小化时 display:none，所以球不能相对侧栏定位。
+     改为 fixed 挂在视口右下角，但避开状态栏（bottom 48）与右侧滚动条。 */
+  position: fixed;
+  right: 22px;
+  bottom: 48px;
+  z-index: 160;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 999px;
+  /* 底色改为极浅的 accent 渐变，比纯白有质感 */
+  background:
+    radial-gradient(circle at 32% 28%, #ffffff 0%, #f6faf8 55%, #eef5f1 100%);
+  border: 1px solid color-mix(in srgb, var(--accent, #3b6b5a) 22%, transparent);
+  color: var(--accent, #3b6b5a);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  isolation: isolate;
+  /* 两层阴影：近影（实）+ 远晕（虚），hover 时拉开距离 */
+  box-shadow:
+    0 2px 4px rgba(20, 40, 32, 0.10),
+    0 6px 16px -4px rgba(20, 40, 32, 0.18);
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.28s ease;
+  /* 入场：仅此处允许 scale */
+  animation: taiOrbIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes taiOrbIn {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* ---------- 多层 hover 动效（2026-11-10 二次重设计） ----------
+   用户反馈"就一个旋转太 low"。本版把 hover 拆成 5 层联动：
+     L1 球体：上浮 5px（位移，不缩放）
+     L2 阴影：近影收紧 + 远晕扩散，明暗对比拉开
+     L3 光晕：外圈由"呼吸"切换为"实光圈"，并有 8% → 26% 的浓度过渡
+     L4 扫光：一道 45° 高光从左下扫到右上（0.6s，仅 hover 触发一次）
+     L5 图标：上浮 + 微旋转 + 尺寸微增（1.0 → 1.08，仅图标不缩球）
+   注意：球体本身永不用 scale，缩放只发生在图标与扫光上。 */
+.tai-orb::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--accent, #3b6b5a) 16%, transparent) 0%,
+    transparent 70%
+  );
+  opacity: 0.5;
+  z-index: -1;
+  transition: opacity 0.3s ease, inset 0.3s ease;
+  animation: taiOrbBreath 3.2s ease-in-out infinite;
+}
+@keyframes taiOrbBreath {
+  0%, 100% { opacity: 0.38; }
+  50%      { opacity: 0.68; }
+}
+
+/* L4 扫光层：平时不可见，hover 时扫过一遍 */
+.tai-orb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: linear-gradient(
+    115deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.85) 48%,
+    rgba(255, 255, 255, 0.2) 58%,
+    transparent 70%
+  );
+  background-size: 260% 260%;
+  background-position: 130% 130%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.tai-orb:hover::after {
+  opacity: 1;
+  animation: taiOrbSheen 0.62s cubic-bezier(0.3, 0.7, 0.4, 1) 1;
+}
+@keyframes taiOrbSheen {
+  0%   { background-position: 130% 130%; }
+  100% { background-position: -30% -30%; }
+}
+
+/* L5 图标：hover 时上浮 + 微旋 + 轻微放大（只作用于图标） */
+.tai-orb > svg {
+  transition: transform 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+/* L1 + L2 + L3：hover 主态 */
+.tai-orb:hover {
+  transform: translateY(-5px);
+  border-color: color-mix(in srgb, var(--accent, #3b6b5a) 48%, transparent);
+  box-shadow:
+    0 2px 4px rgba(20, 40, 32, 0.08),
+    0 18px 34px -8px rgba(20, 40, 32, 0.30);
+}
+.tai-orb:hover::before {
+  animation: none;
+  opacity: 1;
+  inset: -9px;
+}
+.tai-orb:hover > svg {
+  transform: translateY(-1px) rotate(18deg) scale(1.08);
+}
+
+/* active：落回，制造按下手感 */
+.tai-orb:active {
+  transform: translateY(-1px);
+  transition-duration: 0.1s;
+  box-shadow:
+    0 1px 2px rgba(20, 40, 32, 0.12),
+    0 4px 10px -3px rgba(20, 40, 32, 0.18);
+}
+
+/* 键盘可达性：focus-visible 给一圈实线，不用阴影 */
+.tai-orb:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent, #3b6b5a) 55%, transparent);
+  outline-offset: 3px;
+}
+
+/* 未读提示点：加一圈脉冲，暗示"有新内容" */
+.tai-orb-dot {
+  position: absolute;
+  top: 8px;
+  right: 9px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent, #3b6b5a);
+  box-shadow: 0 0 0 2px #ffffff;
+}
+.tai-orb-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--accent, #3b6b5a);
+  animation: taiOrbDotPulse 1.8s ease-out infinite;
+}
+@keyframes taiOrbDotPulse {
+  0%   { opacity: 0.7; transform: scale(1); }
+  70%  { opacity: 0;   transform: scale(2.6); }
+  100% { opacity: 0;   transform: scale(2.6); }
+}
+
+/* 尊重系统「减少动态效果」偏好 */
+@media (prefers-reduced-motion: reduce) {
+  .tai-orb,
+  .tai-orb::before,
+  .tai-orb > svg,
+  .tai-orb-dot::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+  .tai-orb:hover {
+    transform: none;
+    box-shadow:
+      0 3px 6px rgba(20, 40, 32, 0.09),
+      0 14px 28px -6px rgba(20, 40, 32, 0.26);
+  }
+}
+
+/* 宽度拖拽手柄：抽屉左边缘一条 5px 的透明热区 */
+.tai-dropdown .tai-resizer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 5px;
+  cursor: col-resize;
+  z-index: 5;
+  background: transparent;
+  transition: background 0.12s ease;
+}
+/* hover / 拖动时给一条 accent 细线，明确"这里能拖" */
+.tai-dropdown .tai-resizer:hover,
+.tai-dropdown .tai-resizer:active {
+  background: color-mix(in srgb, var(--accent, #3b6b5a) 35%, transparent);
+}
+/* 拖动期间禁止选中文字，否则会一路选过去 */
+.tai-dropdown .tai-resizer:active {
+  user-select: none;
+}
+
+/* 抽屉入场：从右侧滑入 8px + 淡入，0.22s。
+   只在新挂载时跑一次（React 重渲染不会重放，因为元素没被卸载）。
+   用 translate 而非宽度动画，不会触发终端重排。 */
+@keyframes taiPanelIn {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.theme-modern .tai-dropdown {
+  animation: taiPanelIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 侧板宽度变化时给终端一个平滑让位，而不是硬跳 */
+.theme-modern .terminal-side-panel {
+  transition: flex-basis 0.18s ease, width 0.18s ease;
+}
+/* 但拖拽过程中要禁用过渡，否则鼠标跟不上（手感发飘） */
+.theme-modern .terminal-side-panel.is-resizing {
+  transition: none;
+}
+
+/* AI 侧板：宽屏并排时的容器（2026-11-10）
+   侧板宽度由 JS 内联 style 控制（拖拽调宽），这里只保证它是
+   flex 容器、撑满高度、不被内容压塌。 */
+/* AI 侧板（宽屏并排的容器）
+   底色 = 终端底色（--terminal-background），不是 --panel。
+   原因（2026-11-10 用户反馈）：全屏模式下抽屉四周有 10px 呼吸间距，
+   若侧板底色是白色，留白显示为"白色边"；而小窗模式抽屉 absolute 悬浮在
+   终端上，留白处露出的是终端黑色底。两种模式观感不一致。
+   统一成终端底色后，两种模式留白都是"终端背景透出来"，视觉连续。 */
+.theme-modern .terminal-side-panel {
+  display: flex;
+  flex-direction: column;
+  /* 不用 height:100%（2026-11-10 定版）：
+     小窗模式下侧板是 top/bottom 双定位的 absolute 元素，
+     此时再给 height:100% 会让浏览器**忽略 bottom**，
+     侧板底部超出容器 10px 被 overflow:hidden 裁掉 ——
+     表现为输入框贴死小窗底边（用户截图）。
+     flex 父级里用 align-self:stretch 即可撑满，absolute 时让 top/bottom 生效。 */
+  align-self: stretch;
+  min-height: 0;
+  overflow: hidden;
+  border-left: none;
+  /* 留白由父级 padding 提供，不是子元素 margin（2026-11-10 修正）：
+     抽屉同时有 width:420px 内联宽 + margin:10px → 总占 440px，
+     超出侧板 420px → 右侧被 overflow:hidden 裁掉（× 按钮消失）。
+     现在：侧板 box-sizing:border-box + padding:10px，
+     抽屉 width:100% 不再超界。 */
+  box-sizing: border-box;
+  padding: 10px;
+  background: var(--terminal-background, var(--shell, #0a0a0a));
+}
+
+/* 最小化态：侧板收缩到 0 宽度，只留悬浮球。
+   用 :has() 探测内部是否有 .tai-orb（现代 Chromium 均支持）。 */
+/* 最小化：侧栏收缩为 0 宽（2026-11-10 第三次修正）
+   历史问题：
+     ① 只用 :has(.tai-orb) → 球改成 portal 渲染到 body 后，选择器再也命中不到，
+        侧栏仍占 420px，终端右边一大片空白（用户截图）。
+     ② 改 display:none → 球在 portal 里不受影响，但组件卸载会丢失对话状态。
+   现在：父组件 TerminalWorkspace 用 aiMinimized 状态给 aside 加 .is-minimized，
+        宽度归零 + 边框背景全去。组件始终挂载，对话状态不丢。 */
+/* 用 !important 兜底：宽度规则分散在 align-s5-terminal.css（420/min320/max720）
+   与 theme-modern-v2.css（420）两处，加载顺序可能晚于本文件。
+   不加 !important 时会被它们压回去，侧栏仍占宽（用户截图的问题）。 */
+.theme-modern .terminal-side-panel.is-minimized {
+  flex: 0 0 0 !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  overflow: visible;
+  transition: flex-basis 0.18s ease, width 0.18s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-modern .tai-dropdown {
+    animation: none !important;
+  }
+  .theme-modern .terminal-side-panel {
+    transition: none !important;
+  }
+}

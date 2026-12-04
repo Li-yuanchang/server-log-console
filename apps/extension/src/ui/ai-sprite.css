@@ -1,0 +1,41 @@
+/* Codex pet spritesheets are bundled locally and rendered at their native frame ratio. */
+.pixel-mecha { position: relative; display: grid; place-items: center; width: 62px; height: 68px; flex: none; filter: drop-shadow(0 3px 3px #101b2180); }
+.pixel-mecha canvas:not(.pixel-mecha-matrix) { position: relative; z-index: 1; display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.pixel-mecha-matrix { position: absolute; left: 50%; top: 50%; width: 112px; height: 88px; transform: translate(-50%, -50%); z-index: 0; border-radius: 5px; background: #020805; opacity: .72; mask-image: radial-gradient(ellipse at 50% 40%, #000 35%, transparent 78%); pointer-events: none; transition: opacity .22s; }
+.pixel-mecha.is-waving .pixel-mecha-matrix, .tai-orb:hover .pixel-mecha-matrix, .tai-orb:focus-visible .pixel-mecha-matrix { opacity: 1; }
+.settings-ai-sprite-option .pixel-mecha { width: 62px; height: 68px; }
+.settings-ai-sprite-option .pixel-mecha-matrix { width: 90px; height: 76px; border-radius: 0; background: transparent; opacity: 1; mask-image: none; }
+.settings-ai-sprite-option:hover, .settings-ai-sprite-option:focus-visible { position: relative; z-index: 3; }
+.tai-orb .pixel-mecha-matrix { top: calc(50% - 15px); }
+.settings-ai-sprite-row { align-items: center; }
+.settings-ai-sprite-options { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.theme-modern .settings-ai-sprite-option { display: flex; align-items: center; flex-direction: column; justify-content: flex-start; gap: 0; width: 92px; height: 104px; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink-soft); font: inherit; font-size: 11px; cursor: pointer; transition: border-color .2s, background .2s; }
+.settings-ai-sprite-stage { position: relative; display: grid; flex: 0 0 76px; place-items: center; width: 100%; background: var(--panel); }
+.settings-ai-sprite-stage:has(.pixel-mecha-matrix) { background: color-mix(in srgb, var(--panel) 82%, #bbebcb); }
+.settings-ai-sprite-label { position: relative; z-index: 2; display: grid; flex: 1; place-items: center; width: 100%; min-height: 0; background: var(--panel); line-height: 16px; white-space: nowrap; }
+.settings-ai-sprite-option:hover, .settings-ai-sprite-option.is-selected { border-color: var(--accent); }
+.settings-ai-sprite-option.is-selected { background: color-mix(in srgb, var(--accent) 9%, var(--panel)); color: var(--ink); }
+.settings-ai-sprite-option.is-selected .settings-ai-sprite-label { background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
+.settings-ai-sprite-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.settings-ai-sprite-actions button { min-height: 30px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink-soft); font: inherit; font-size: 12px; cursor: pointer; }
+.settings-ai-sprite-actions button:hover, .settings-ai-sprite-actions button.is-selected { color: var(--ink); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.settings-ai-sprite-actions button:focus-visible, .settings-ai-sprite-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tai-orb:is(.tai-orb-fireball, .tai-orb-null-signal, .tai-orb-bsod) { right: 44px; width: 68px; height: 72px; border: 0; background: transparent; box-shadow: none; }
+.tai-orb:is(.tai-orb-fireball, .tai-orb-null-signal, .tai-orb-bsod)::before,
+.tai-orb:is(.tai-orb-fireball, .tai-orb-null-signal, .tai-orb-bsod)::after { content: none; }
+.tai-orb:is(.tai-orb-fireball, .tai-orb-null-signal, .tai-orb-bsod):hover,
+.tai-orb:is(.tai-orb-fireball, .tai-orb-null-signal, .tai-orb-bsod)[data-sprite-tone="dark"] { background: transparent; box-shadow: none; border: 0; }
+/* The sprite's frame and hit area stay fixed while its drawn frames animate.
+   The legacy orb's hover lift and the old sprite scale made it jump and resize. */
+.tai-orb:is(.tai-orb-fireball, .tai-orb-null-signal, .tai-orb-bsod) {
+  animation: none;
+  transition: none;
+  transform: none;
+}
+.tai-orb:is(.tai-orb-fireball, .tai-orb-null-signal, .tai-orb-bsod):is(:hover, :active, :focus-visible) {
+  transform: none;
+}
+.tai-orb .tai-orb-dot { top: 3px; right: 3px; }
+@media (prefers-reduced-motion: reduce) { .tai-orb, .tai-orb *, .settings-ai-sprite-option, .settings-ai-sprite-option * { animation: none !important; transition: none !important; } }
+.ai-sprite-reduced .pixel-mecha *, .ai-sprite-reduced .pixel-mecha { animation: none !important; transition: none !important; }
+@media (max-width: 800px) { .settings-ai-sprite-row, .settings-ai-sprite-actions-row { flex-direction: column; align-items: stretch; gap: 10px; } .settings-ai-sprite-options, .settings-ai-sprite-actions { justify-content: flex-start; } }

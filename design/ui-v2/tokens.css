@@ -1,0 +1,117 @@
+/* Server Log Console · UI v2 原型 · 设计 token（唯一真源）
+   层级顺序只在此声明一次：reset → tokens → base → components → features → overrides
+   规则：页面/业务样式一律写进 @layer features；禁止 !important；禁止字面色（用 token）。 */
+@layer reset, tokens, base, components, features, overrides;
+
+@layer tokens {
+  :root {
+    --font-ui: 'Inter', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', 'Segoe UI', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', 'SF Mono', 'Cascadia Mono', Menlo, Consolas, 'Sarasa Mono SC', monospace;
+    --fs-xs: 11px; --fs-s: 12px; --fs-m: 13px; --fs-l: 14px; --fs-xl: 16px; --fs-2xl: 20px; --fs-3xl: 28px;
+    --fs-mono: 12.5px;
+    --fw-r: 400; --fw-m: 500; --fw-s: 600;
+    --lh-ui: 1.45; --lh-mono: 20px;
+    --r-s: 6px; --r-m: 8px; --r-l: 12px; --r-xl: 16px; --r-full: 999px;
+    --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+    --h-ctl: 28px; --h-ctl-s: 24px; --h-row: 32px;
+    --h-titlebar: 40px; --h-statusbar: 24px; --h-tabs: 36px; --h-toolbar: 40px;
+    --w-modebar: 48px; --w-context: 272px; --w-inspector: 360px;
+    --icon: 16px; --icon-s: 14px; --icon-xs: 12px;
+    --dur-fast: 140ms; --dur: 220ms; --ease: cubic-bezier(.2, .8, .2, 1); --ease-spring: cubic-bezier(.34, 1.4, .64, 1);
+    --z-menu: 50; --z-modal: 60; --z-toast: 70; --z-dock: 80;
+  }
+  /* 密度枚举唯一真源：compact（紧凑，默认）/ comfortable（舒适）。设置页与工作台都只能写这两个值；
+     旧版本写入的 cozy 视为 comfortable（shell.js 读取偏好时会归一）。 */
+  :root[data-density='comfortable'] {
+    --h-ctl: 32px; --h-ctl-s: 28px; --h-row: 36px; --lh-mono: 21px; --h-toolbar: 44px;
+  }
+
+  /* ── 浅色 ── */
+  :root {
+    color-scheme: light;
+    --bg: #f3f4f7;          /* 画布 / 主舞台 */
+    --surface: #ffffff;     /* 面板 / 卡片 */
+    --surface-2: #f1f3f6;   /* hover / 内嵌 */
+    --surface-3: #e7eaef;   /* 按下 / 轨道 */
+    --line: #e6e8ee;
+    --line-strong: #d4d8e0;
+    --ink: #161922;
+    --ink-2: #444a57;
+    --ink-3: #6e7584;
+    --ink-4: #a0a6b3;
+    --ok: #1f9a62; --warn: #c27a0e; --err: #dc4a42; --info: #3b72d6; --debug: #8b919d;
+    /* 日志元数据（时间戳 / 行号 / 来源等可阅读的辅助文字）。WCAG 对比度实算：
+       日志底 #ffffff 5.78:1 · hover #f1f3f6 5.20:1 · ERROR 行 5.28:1 · WARN 行 5.36:1 · 上下文行 5.34:1 · 选中行 4.92:1，均 ≥4.5:1 */
+    --log-meta-c: #5f6673;
+    --shadow-pop: 0 18px 44px -12px rgba(17, 24, 39, .20), 0 6px 14px -6px rgba(17, 24, 39, .10), 0 0 0 1px rgba(17, 24, 39, .05);
+    --shadow-2: 0 6px 16px -4px rgba(17, 24, 39, .10), 0 2px 4px -2px rgba(17, 24, 39, .06);
+    --shadow-1: 0 1px 2px rgba(17, 24, 39, .06), 0 1px 1px rgba(17, 24, 39, .03);
+    --scrim: rgba(15, 18, 28, .32);
+  }
+  /* ── 深色 ── */
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --bg: #0e1015;
+    --surface: #15181e;
+    --surface-2: #1c2028;
+    --surface-3: #262b34;
+    --line: #232731;
+    --line-strong: #333945;
+    --ink: #e8eaf0;
+    --ink-2: #b4bac6;
+    --ink-3: #848b99;
+    --ink-4: #5b616e;
+    --ok: #4cca8a; --warn: #eab44e; --err: #f2716b; --info: #7ba8f6; --debug: #8a909c;
+    /* 日志元数据，深色实算：日志底 #15181e 6.30:1 · hover #1c2028 5.78:1 · ERROR 行 5.77:1 · WARN 行 5.57:1 · 上下文行 5.75:1 · 选中行 5.22:1 */
+    --log-meta-c: #949aa7;
+    --shadow-pop: 0 20px 48px -12px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .05);
+    --shadow-2: 0 6px 16px -4px rgba(0, 0, 0, .45), 0 0 0 1px rgba(255, 255, 255, .03);
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, .35);
+    --scrim: rgba(0, 0, 0, .55);
+  }
+
+  /* ── 强调色族（4 选 1）── */
+  :root { --swatch-indigo: #5160e0; }
+  :root, :root[data-accent='indigo'] { --accent: #5160e0; --accent-hover: #4351cf; --accent-ink: #ffffff; }
+  :root[data-theme='dark'], :root[data-theme='dark'][data-accent='indigo'] { --accent: #8e98fa; --accent-hover: #a6aefb; --accent-ink: #0d1033; }
+  :root[data-accent='sage'] { --accent: #2f8a66; --accent-hover: #277757; --accent-ink: #ffffff; }
+  :root[data-accent='steel']   { --accent: #3a6ea8; --accent-hover: #315e91; --accent-ink: #ffffff; }
+  :root[data-accent='sand']    { --accent: #a2681f; --accent-hover: #8b5919; --accent-ink: #ffffff; }
+  :root[data-accent='neutral'] { --accent: #2b2d2a; --accent-hover: #111210; --accent-ink: #ffffff; }
+  :root[data-theme='dark'][data-accent='sage']    { --accent: #6fbf8f; --accent-hover: #86cda2; --accent-ink: #0c1a12; }
+  :root[data-theme='dark'][data-accent='steel']   { --accent: #7aa8e0; --accent-hover: #93b9e7; --accent-ink: #0b1524; }
+  :root[data-theme='dark'][data-accent='sand']    { --accent: #e0a85a; --accent-hover: #e8ba78; --accent-ink: #1f1405; }
+  :root[data-theme='dark'][data-accent='neutral'] { --accent: #e6e8e3; --accent-hover: #ffffff; --accent-ink: #121412; }
+
+  /* ── 派生色（全部由上面推导，页面不要再写字面色）── */
+  :root {
+    --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+    --accent-soft-2: color-mix(in srgb, var(--accent) 22%, transparent);
+    --accent-line: color-mix(in srgb, var(--accent) 45%, transparent);
+    --ok-soft: color-mix(in srgb, var(--ok) 13%, transparent);
+    --warn-soft: color-mix(in srgb, var(--warn) 15%, transparent);
+    --err-soft: color-mix(in srgb, var(--err) 12%, transparent);
+    --info-soft: color-mix(in srgb, var(--info) 13%, transparent);
+    --err-line: color-mix(in srgb, var(--err) 40%, transparent);
+    --warn-line: color-mix(in srgb, var(--warn) 40%, transparent);
+
+    /* 日志语义（日志 / 终端高亮 / 监控 / 体检 共用同一套） */
+    --lv-error: var(--err); --lv-warn: var(--warn); --lv-info: var(--info); --lv-debug: var(--debug);
+    --log-bg: var(--surface);
+    /* --log-gutter：行号栏分隔线 / 虚线等非文字装饰，保持 --ink-4（与日志底 2.4–2.9:1，仅作线条，不承载文字）。
+       行号、时间戳等文字一律用 --log-meta；行号栏若要底色用 --log-gutter-bg，不要把 --log-gutter 当底色。 */
+    --log-gutter: var(--ink-4);
+    --log-gutter-bg: color-mix(in srgb, var(--ink) 3%, var(--log-bg));
+    --log-meta: var(--log-meta-c);
+    /* 上下文行底色：用底色而不是降低透明度区分「上下文」与「命中」行；正文 --ink 在其上浅色 16.2:1、深色 13.5:1，--log-meta 见上 */
+    --log-ctx-bg: color-mix(in srgb, var(--ink) 4%, var(--log-bg));
+    --log-hit: color-mix(in srgb, var(--warn) 30%, transparent);
+    --log-hit-current: color-mix(in srgb, var(--warn) 60%, transparent);
+    --log-row-err: color-mix(in srgb, var(--err) 7%, transparent);
+    --log-row-warn: color-mix(in srgb, var(--warn) 7%, transparent);
+
+    /* 终端（始终深底，配色独立选择） */
+    --term-bg: #12151c; --term-fg: #d7dce6; --term-dim: #7d8595; --term-line: #232834;
+    --term-green: #7ed6a0; --term-yellow: #f5c876; --term-red: #f7857e; --term-blue: #8fb3f8; --term-cyan: #76d4d6; --term-magenta: #c3a3f5;
+  }
+}

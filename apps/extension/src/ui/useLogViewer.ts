@@ -669,13 +669,13 @@ export function useLogViewer(params: LogViewerParams): LogViewerAPI {
 
   async function browseLogFiles(nextDirectoryPath?: string, options?: { manual?: boolean; silent?: boolean }): Promise<string | null> {
     if (!state.serverId) return null;
-    callbacks.stopLiveFollow();
-    setters.setShowPathHistory(false);
-    setters.setShowTransferHistory(false);
     setters.setIsDirectoryLoading(true);
     let openedPath: string | null = null;
     const readDirectory = async () => {
       const payload = await fetchDirectoryListing(nextDirectoryPath || state.directoryPath || "/");
+      callbacks.stopLiveFollow();
+      setters.setShowPathHistory(false);
+      setters.setShowTransferHistory(false);
       openedPath = payload.directoryPath;
       setters.setDirectoryPath(payload.directoryPath);
       setters.setDirectoryInput(payload.directoryPath);

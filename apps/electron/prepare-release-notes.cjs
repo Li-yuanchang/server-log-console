@@ -2,7 +2,8 @@
  * 打包前准备：从根 CHANGELOG.md 顶部条目生成用户可读的 release-notes.md。
  * 该文件经 build.releaseInfo.releaseNotesFile 写入 latest-mac.yml 的 releaseNotes，
  * 并随 asar 分发（主进程在「已是最新」状态兜底展示）。
- * 转换规则：仅保留 新增/修复/变更 小节（验证等内部信息不对外）；"- **标题** — 描述" 转 "- 标题：描述"。
+ * 转换规则：仅保留 新增/修复/变更 小节（验证等内部信息不对外）；
+ * 带加粗标题的条目只取标题，避免把排查过程、文件名和代码片段带入更新页。
  */
 const fs = require("fs");
 const path = require("path");
@@ -41,7 +42,9 @@ for (let i = headIndex + 1; i < endIndex; i++) {
     continue;
   }
   if (/^[-*]\s+/.test(line)) {
-    out.push("- " + line.replace(/^[-*]\s+/, "").replace(/\*\*/g, "").replace(/\s+—\s+/g, "："));
+    const item = line.replace(/^[-*]\s+/, "");
+    const title = /^\*\*(.+?)\*\*/.exec(item)?.[1];
+    out.push("- " + (title || item.replace(/\*\*/g, "").split(/\s+—\s+/)[0]));
   }
 }
 

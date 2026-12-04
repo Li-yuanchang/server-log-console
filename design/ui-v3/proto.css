@@ -1,0 +1,24 @@
+/* 原型专用：只放「新增建议」标记与评审开关，正式系统样式一律不改 */
+.proto-sug { position: relative; }
+.proto-sug::after { content: ''; position: absolute; top: -2px; right: -2px; width: 7px; height: 7px; border-radius: 999px; background: #e0a85a; box-shadow: 0 0 0 1.5px var(--panel, #fff); pointer-events: none; }
+body[data-sug='off'] .proto-sug::after { display: none; }
+body[data-sug='off'] .proto-only { display: none !important; }
+.proto-review { position: fixed; right: 12px; bottom: 12px; z-index: 9999; display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 999px; background: rgba(20, 24, 22, .86); color: #f4f5f1; font: 12px/1.2 Geist, system-ui, sans-serif; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
+.proto-review button { border: 0; border-radius: 999px; padding: 3px 9px; background: rgba(255, 255, 255, .12); color: inherit; font: inherit; cursor: pointer; }
+.proto-review button[aria-pressed='true'] { background: #e0a85a; color: #1f1405; }
+.proto-toast { position: fixed; left: 50%; bottom: 56px; transform: translateX(-50%); z-index: 9999; padding: 8px 14px; border-radius: 8px; background: rgba(20, 24, 22, .9); color: #f4f5f1; font: 12px/1.4 Geist, system-ui, sans-serif; }
+/* 新增建议：空态「全局概览」数码屏窄屏遮挡快捷连接列表。
+   根因（正式系统同样存在）：styles-empty-state.css 的让位规则写在 @container slc-viewer (max-width:1080px)，
+   但 slc-viewer 只在 .viewer-shell 上声明，空态 .lp3 不在其内 —— 只能命中 slc-sp（整窗），规则永不生效，
+   卡片保持 position:absolute 盖在快捷连接与三步引导上。
+   改法：给空态自身建容器 slc-empty；窄于 1080 时卡片回到文档流、排在引导下方，把内容往下推而不是盖住。 */
+/* 容器建在父级：容器查询只能命中后代，不能改写容器元素自身 */
+body:not([data-sug='off']) :has(> .lp3.ed) { container: slc-empty / inline-size; }
+@container slc-empty (max-width: 1080px) {
+  body:not([data-sug='off']) .lp3.ed { flex-direction: column; align-items: stretch; overflow-y: auto; overflow-x: hidden; }
+  body:not([data-sug='off']) .lp3.ed > .lp3-inner { flex: none; }
+  /* 与内容列对齐：.lp3-inner 左内边距 8%（同样相对 .lp3 宽度解析），快捷列表宽 380px */
+  body:not([data-sug='off']) .lp3.ed > .lp3-aside.lcd { display: block; position: static; order: 2; width: 380px; max-width: calc(92% - 16px); margin: 0 0 72px 8%; flex: none; }
+}
+.proto-cm { height: 100%; min-height: 0; }
+.proto-cm .cm-editor { height: 100%; }

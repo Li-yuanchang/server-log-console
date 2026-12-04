@@ -4,7 +4,7 @@ import { Columns2, Ellipsis, LayoutGrid, Rows2, Search, Terminal as TerminalIcon
 import type { Terminal } from "@xterm/xterm";
 import type { ServerSummary } from "@server-log-console/shared";
 import { localServiceBase } from "./api.js";
-import type { TerminalColorSchemeId } from "./useUiTheme.js";
+import type { AiSpriteStyle, TerminalColorSchemeId } from "./useUiTheme.js";
 import { copyText } from "./utils.js";
 import { TerminalTabStrip, type TerminalTabItem, type TerminalTabStatus } from "./TerminalTabStrip.js";
 import { TerminalStatusBar } from "./TerminalStatusBar.js";
@@ -79,6 +79,11 @@ interface TerminalPanelProps {
   terminalCursorBlink?: boolean;
   /** 解析后的主题标识：变更时刷新 xterm ITheme（v3 色差修复，见 useTerminalSession.themeKey） */
   terminalThemeKey?: string;
+  aiSpriteStyle?: AiSpriteStyle;
+  aiSpriteTone?: "light" | "dark";
+  aiSpriteMotion?: "normal" | "reduced";
+  aiSpriteAccent?: string;
+  aiSpriteHidden?: boolean;
   /* 2026-11-10：去掉 "shortcuts" —— 快捷命令功能已移除，
      该值不再有任何设置方，留着会误导（以为还有第三个浮层）。 */
   terminalOverlay: "none" | "ai";
@@ -976,7 +981,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
 
       {/* ③ 终端区：panes / 分屏 / 悬浮 FindBar / 菜单 / 拖拽遮罩留待批7 */}
       <div className="terminal-body-slot" style={{ display: showBrowserPipPlaceholder ? "none" : undefined }}>
-        <div className="terminal-body-layout">
+        <div className={`terminal-body-layout${hasTabs && !activeSplitLayout && !isStandalone ? " terminal-backdrop-stable" : ""}`}>
           <div ref={shellRef} className="terminal-main-shell">
             {!hasTabs ? (
               /* T8 空态（v4.1 06 页）：halo 统一骨架 —— 键位收进 chip（平台转换），
@@ -1158,6 +1163,11 @@ export function TerminalPanel(props: TerminalPanelProps) {
               <TerminalAI
                 serverId={props.serverId}
                 serverLabel={props.server?.name || props.server?.host || props.serverId}
+                spriteStyle={props.aiSpriteStyle}
+                spriteTone={props.aiSpriteTone}
+                spriteMotion={props.aiSpriteMotion}
+                spriteAccent={props.aiSpriteAccent}
+                spriteHidden={props.aiSpriteHidden}
                 selectionText={selectionText}
                 onExecute={(command) => pasteToActiveTerminal(command)}
                 onClose={() => props.onToggleTerminalOverlay("ai")}

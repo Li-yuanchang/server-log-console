@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RefObject } from "react";
+import type { LogFileEntry } from "@server-log-console/shared";
 import { getPortalContainer } from "./ThemePortal.js";
+import { splitPathTarget, typedPathCandidates } from "./filePathNavigation.js";
 
 type BreadcrumbItem = { label: string; path: string };
 
@@ -15,7 +17,8 @@ type Props = {
   onSetDirectoryInput: (value: string) => void;
   onEnterEditMode: () => void;
   onExitEditMode: () => void;
-  onOpenFromInput: () => void;
+  onOpenFromInput: (value: string) => Promise<string | null>;
+  onListSuggestions: (parent: string) => Promise<{ entries: LogFileEntry[] }>;
   onCommitDirectoryPath: (path: string) => void;
 };
 
@@ -42,12 +45,93 @@ export function FileBrowserPathbar(props: Props) {
   // null = 全量显示；数字 = 只保留末尾 N 段（其余折进「…」）
   const [visibleTail, setVisibleTail] = useState<number | null>(null);
   const [moreAnchor, setMoreAnchor] = useState<{ left: number; top: number } | null>(null);
+  const [suggestions, setSuggestions] = useState<LogFileEntry[]>([]);
+  const [suggestionAnchor, setSuggestionAnchor] = useState<{ left: number; top: number; width: number } | null>(null);
+  const [suggestionIndex, setSuggestionIndex] = useState(-1);
+  const [suggestionError, setSuggestionError] = useState("");
+  const [pathError, setPathError] = useState("");
+  const [touched, setTouched] = useState(false);
+  const submittingRef = useRef(false);
+  const listSuggestionsRef = useRef(props.onListSuggestions);
+  listSuggestionsRef.current = props.onListSuggestions;
   const [, setMeasureTick] = useState(0);
 
   const signature = breadcrumbItems.map((item) => item.path).join("\u0000");
   const moreOpen = moreAnchor !== null;
 
   const closeMore = useCallback(() => setMoreAnchor(null), []);
+
+  useEffect(() => {
+    if (mode !== "edit" || !touched || !props.directoryInput.trim()) {
+      setSuggestions([]);
+      setSuggestionAnchor(null);
+      return;
+    }
+    let cancelled = false;
+    const timeout = window.setTimeout(async () => {
+      const trailingSlash = /[\\/]$/.test(props.directoryInput);
+      try {
+        let matched: LogFileEntry[] = [];
+        let readError: unknown;
+        let readAny = false;
+        for (const resolved of typedPathCandidates(props.directoryInput, props.currentDirectory)) {
+          const { parent, name } = trailingSlash
+            ? { parent: resolved, name: "" }
+            : splitPathTarget(resolved);
+          try {
+            const payload = await listSuggestionsRef.current(parent);
+            readAny = true;
+            matched = payload.entries.filter((entry) => entry.name.toLowerCase().startsWith(name.toLowerCase()));
+            if (matched.length) break;
+          } catch (error) { readError = error; }
+        }
+        if (cancelled) return;
+        if (!readAny && readError) throw readError;
+        matched = matched
+          .sort((a, b) => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name, "zh-CN"))
+          .slice(0, 12);
+        setSuggestions(matched);
+        setSuggestionIndex(-1);
+        setSuggestionError("");
+        const rect = props.inputRef.current?.getBoundingClientRect();
+        setSuggestionAnchor(matched.length && rect ? { left: rect.left, top: rect.bottom + 4, width: rect.width } : null);
+      } catch {
+        if (cancelled) return;
+        setSuggestions([]);
+        setSuggestionAnchor(null);
+        setSuggestionError("无法读取此目录的补全建议，可直接按回车尝试路径。");
+      }
+    }, 200);
+    return () => { cancelled = true; window.clearTimeout(timeout); };
+  }, [mode, touched, props.directoryInput, props.currentDirectory, props.inputRef]);
+
+  useEffect(() => {
+    if (mode === "edit") return;
+    setTouched(false);
+    setSuggestions([]);
+    setSuggestionAnchor(null);
+    setPathError("");
+    setSuggestionError("");
+  }, [mode]);
+
+  const submit = async (value: string) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setPathError("");
+    setSuggestionAnchor(null);
+    try {
+      const error = await props.onOpenFromInput(value);
+      if (error) {
+        setPathError(error);
+        props.inputRef.current?.focus();
+      }
+    } catch {
+      setPathError("无法前往此路径，请检查路径和连接后重试。");
+      props.inputRef.current?.focus();
+    } finally {
+      submittingRef.current = false;
+    }
+  };
 
   const commitPath = useCallback((path: string) => {
     setMoreAnchor(null);
@@ -133,26 +217,76 @@ export function FileBrowserPathbar(props: Props) {
 
   if (mode === "edit") {
     return (
-      <input
-        ref={props.inputRef}
-        className="directory-input"
-        value={props.directoryInput}
-        onChange={(event) => props.onSetDirectoryInput(event.target.value)}
-        onBlur={props.onExitEditMode}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            props.onOpenFromInput();
-            return;
-          }
-          if (event.key === "Escape") {
-            event.preventDefault();
-            props.onExitEditMode();
-          }
-        }}
-        placeholder="/home/app/logs"
-        disabled={!props.hasServer}
-      />
+      <>
+        <input
+          ref={props.inputRef}
+          className="directory-input"
+          value={props.directoryInput}
+          role="combobox"
+          aria-label="前往远程目录或文件"
+          aria-autocomplete="list"
+          aria-expanded={Boolean(suggestionAnchor)}
+          aria-controls={suggestionAnchor ? "pathbar-suggestions" : undefined}
+          aria-activedescendant={suggestionIndex >= 0 && suggestionAnchor ? `pathbar-suggestion-${suggestionIndex}` : undefined}
+          aria-invalid={Boolean(pathError)}
+          onChange={(event) => {
+            setTouched(true);
+            setPathError("");
+            props.onSetDirectoryInput(event.target.value);
+          }}
+          onBlur={() => { if (!submittingRef.current) props.onExitEditMode(); }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" && suggestions.length) {
+              event.preventDefault();
+              setSuggestionIndex((index) => Math.min(index + 1, suggestions.length - 1));
+            } else if (event.key === "ArrowUp" && suggestions.length) {
+              event.preventDefault();
+              setSuggestionIndex((index) => Math.max(index - 1, 0));
+            } else if (event.key === "Tab" && suggestions.length && !event.shiftKey) {
+              event.preventDefault();
+              const choice = suggestions[suggestionIndex < 0 ? 0 : suggestionIndex];
+              props.onSetDirectoryInput(choice.path + (choice.kind === "directory" ? "/" : ""));
+              setTouched(true);
+              setSuggestions([]);
+              setSuggestionAnchor(null);
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              const choice = suggestionAnchor && suggestionIndex >= 0 ? suggestions[suggestionIndex] : null;
+              void submit(choice?.path || props.directoryInput);
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              if (suggestionAnchor) { setSuggestions([]); setSuggestionAnchor(null); }
+              else props.onExitEditMode();
+            }
+          }}
+          placeholder="输入目录或文件路径 · Tab 补全"
+          disabled={!props.hasServer}
+        />
+        {(suggestionAnchor && suggestions.length || pathError || suggestionError) && getPortalContainer()
+          ? createPortal(
+            <div className="pathbar-suggestions" id="pathbar-suggestions" role="listbox"
+              style={{ position: "fixed", left: suggestionAnchor?.left ?? props.inputRef.current?.getBoundingClientRect().left ?? 0,
+                top: suggestionAnchor?.top ?? (props.inputRef.current?.getBoundingClientRect().bottom ?? 0) + 4,
+                width: Math.max(280, suggestionAnchor?.width ?? props.inputRef.current?.getBoundingClientRect().width ?? 280) }}
+              onPointerDown={(event) => event.preventDefault()}
+            >
+              {pathError ? <div className="pathbar-suggestion-error" role="alert">{pathError}</div> : null}
+              {suggestionError && !pathError ? <div className="pathbar-suggestion-error">{suggestionError}</div> : null}
+              {suggestionAnchor && suggestions.map((entry, index) => (
+                <button type="button" role="option" aria-selected={index === suggestionIndex}
+                  id={`pathbar-suggestion-${index}`} key={entry.path}
+                  className={`pathbar-suggestion${index === suggestionIndex ? " is-active" : ""}`}
+                  onMouseEnter={() => setSuggestionIndex(index)}
+                  onClick={() => { props.onSetDirectoryInput(entry.path); void submit(entry.path); }}
+                >
+                  <span aria-hidden="true">{entry.kind === "directory" ? "▣" : "▤"}</span>
+                  <span className="pathbar-suggestion-name">{entry.name}</span>
+                  <span className="pathbar-suggestion-kind">{entry.kind === "directory" ? "目录" : "文件"}</span>
+                </button>
+              ))}
+              {suggestionAnchor ? <div className="pathbar-suggestion-hint">↑↓ 选择 · Tab 补全 · Enter 前往 · Esc 关闭</div> : null}
+            </div>, getPortalContainer()!) : null}
+      </>
     );
   }
 

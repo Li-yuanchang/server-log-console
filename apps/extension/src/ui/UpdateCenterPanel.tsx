@@ -5,7 +5,7 @@ import { LogoLoader } from "./LogEmptyState.js";
 
 /* ============================================================
    软件更新面板（设置中心第三视图）
-   视觉与文案依据：docs/prototypes/update-center-v1.html（演示场景切换器为原型专用，不实现）
+   视觉与文案依据：docs/prototypes/update-center-v1.html
    方案：docs/在线更新与打包方案.md §4.3
    ============================================================ */
 
@@ -13,9 +13,9 @@ const AUTO_CHECK_KEY = "slc.update.auto-check";
 const AUTO_CHECK_SESSION_KEY = "slc.update.auto-checked-this-session";
 const CHECK_LOG_KEY = "slc.update.check-log";
 const CHECK_LOG_LIMIT = 5;
-const RESTART_OVERLAY_DELAY_MS = 800;
+const RESTART_OVERLAY_DELAY_MS = 1100;
 const RESTART_STALL_HINT_MS = 30000;
-const PROGRESS_THROTTLE_MS = 200;
+const PROGRESS_THROTTLE_MS = 100;
 
 const IDLE_UPDATE_STATE: SlcDesktopUpdateState = {
   status: "idle",
@@ -66,6 +66,16 @@ function formatReleaseDate(value?: string): string {
   return `${parsed.getFullYear()}-${p(parsed.getMonth() + 1)}-${p(parsed.getDate())}`;
 }
 
+function isValidUpdateSource(value: string): boolean {
+  try {
+    const url = new URL(value.trim());
+    return (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.hostname)
+      && !url.username && !url.password && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+}
+
 function readCheckLog(): DesktopUpdateCheckLogEntry[] {
   try {
     const raw = localStorage.getItem(CHECK_LOG_KEY);
@@ -94,7 +104,7 @@ export interface DesktopUpdateController {
   checkLog: DesktopUpdateCheckLogEntry[];
   check: () => void;
   download: () => void;
-  install: () => void;
+  install: () => Promise<SlcDesktopUpdateState | void>;
 }
 
 export function useDesktopUpdate(): DesktopUpdateController {
@@ -116,7 +126,7 @@ export function useDesktopUpdate(): DesktopUpdateController {
     });
   }, []);
 
-  /** 订阅推送 / 主动调用结果统一入口；进度事件按 200ms 节流防渲染抖动 */
+  /** 订阅推送 / 主动调用结果统一入口；进度事件按 100ms 节流防渲染抖动 */
   const applyState = useCallback((next: SlcDesktopUpdateState, options?: { logTransitions?: boolean }) => {
     if (next.status === "downloading" && next.progress) {
       const now = Date.now();
@@ -137,11 +147,11 @@ export function useDesktopUpdate(): DesktopUpdateController {
         case "available":
           appendCheckLog(true, `发现新版本 ${next.updateInfo?.version ?? version}`);
           break;
-        case "ready":
-          appendCheckLog(true, `${next.updateInfo?.version ?? version} 下载完成，校验通过`);
+        case "unavailable":
+          appendCheckLog(false, next.error || "更新失败");
           break;
         case "error":
-          appendCheckLog(false, next.error || "更新失败");
+          if (prev.status === "checking") appendCheckLog(false, next.error || "检查更新失败");
           break;
         default:
           break;
@@ -185,9 +195,7 @@ export function useDesktopUpdate(): DesktopUpdateController {
       .catch(() => { /* 失败状态经订阅通道推送 */ });
   }, [applyState]);
 
-  const install = useCallback(() => {
-    window.slcDesktopUpdate?.install();
-  }, []);
+  const install = useCallback(() => window.slcDesktopUpdate?.install() ?? Promise.reject(new Error("更新组件不可用")), []);
 
   const updateAvailable = state.status === "available" || state.status === "downloading" || state.status === "ready";
 
@@ -239,6 +247,16 @@ function hostBadgeLabel(kind: DesktopUpdateHostKind, state: SlcDesktopUpdateStat
   return "Web 版";
 }
 
+function updatePlatformIcon(kind: DesktopUpdateHostKind, state: SlcDesktopUpdateState): { name: string; src: string } {
+  if (kind === "extension") return { name: "chrome", src: "./update-chrome.svg" };
+  if (kind === "desktop") {
+    if (state.appInfo?.platform === "darwin") return { name: "apple", src: "" };
+    if (state.appInfo?.platform === "win32") return { name: "windows", src: "./update-windows.svg" };
+    if (state.appInfo?.platform === "linux") return { name: "linux", src: "./update-linux.svg" };
+  }
+  return { name: "web", src: "./update-web.svg" };
+}
+
 /** 非 Web/扩展宿主：不渲染主按钮，展示各自更新方式说明（对齐方案 §4.3 文案策略） */
 function hostActionNote(kind: DesktopUpdateHostKind): string {
   if (kind === "extension") return "扩展更新由浏览器负责（P1 接入自托管清单）";
@@ -282,56 +300,32 @@ export interface UpdateCenterPanelProps {
   checkLog: DesktopUpdateCheckLogEntry[];
   onCheck: () => void;
   onDownload: () => void;
-  onInstall: () => void;
+  onInstall: () => Promise<SlcDesktopUpdateState | void>;
   showToast: (type: ToastState["type"], message: string) => void;
-}
-
-/**
- * 平滑进度条填充：主进程的 download-progress 是离散事件（且被 200ms 节流），
- * 直接按跳变值渲染 + 短 CSS transition 会「一截一动」。这里用 rAF 指数缓动让宽度
- * 连续逼近目标值，并直接写 DOM（绕开 React 重渲染，60fps 且零额外渲染开销）。
- * React 侧只传一个恒定 style，避免重渲染把 rAF 写入的宽度覆盖回去。
- */
-function SmoothProgressFill({ target }: { target: number }) {
-  const fillRef = useRef<HTMLDivElement>(null);
-  // 初始值对齐挂载时的进度：中途重新挂载也从当前值接着走，而不是从 0 重爬
-  const initialRef = useRef(Math.max(0, Math.min(100, target)));
-  const currentRef = useRef(initialRef.current);
-  const targetRef = useRef(target);
-  targetRef.current = Math.max(0, Math.min(100, target));
-
-  useEffect(() => {
-    let raf = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const dt = Math.min(0.1, (now - last) / 1000);
-      last = now;
-      const goal = targetRef.current;
-      let cur = currentRef.current;
-      // 帧率无关的指数缓动：每秒收敛 ~92%，起步轻快、接近目标时自然减速
-      cur += (goal - cur) * (1 - Math.exp(-dt / 0.4));
-      if (Math.abs(goal - cur) < 0.05) cur = goal;
-      currentRef.current = cur;
-      if (fillRef.current) fillRef.current.style.width = `${cur}%`;
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
-  return <div ref={fillRef} className="settings-update-progress-fill" style={{ width: `${initialRef.current}%` }} />;
 }
 
 export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
   const { state, checkLog, onCheck, onDownload, onInstall, showToast } = props;
   const hostKind = useMemo(resolveUpdateHostKind, []);
   const isDesktop = hostKind === "desktop";
+  const platformIcon = updatePlatformIcon(hostKind, state);
 
   const [autoCheckEnabled, setAutoCheckEnabled] = useState(() => localStorage.getItem(AUTO_CHECK_KEY) !== "false");
   const [sourceTesting, setSourceTesting] = useState(false);
+  const [sourceSaving, setSourceSaving] = useState(false);
   const [sourceDraft, setSourceDraft] = useState<string | null>(null);
   const [restartPending, setRestartPending] = useState(false);
   const [restartStalled, setRestartStalled] = useState(false);
+  const [restartSettled, setRestartSettled] = useState(false);
+
+  useEffect(() => {
+    if (!restartPending) {
+      setRestartSettled(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setRestartSettled(true), 700);
+    return () => window.clearTimeout(timer);
+  }, [restartPending]);
 
   // 兜底提示：遮罩超过阈值仍未重启，说明客户端退出被阻塞，引导用户手动退出完成安装
   useEffect(() => {
@@ -342,6 +336,13 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
     const timer = window.setTimeout(() => setRestartStalled(true), RESTART_STALL_HINT_MS);
     return () => window.clearTimeout(timer);
   }, [restartPending]);
+
+  useEffect(() => {
+    if (restartPending && state.status === "error") {
+      setRestartPending(false);
+      showToast("error", state.error || "安装未能启动，请稍后重试");
+    }
+  }, [restartPending, state.status, state.error, showToast]);
 
   const status: SlcDesktopUpdateStatus = state.status;
   const nextVersion = state.updateInfo?.version ?? "";
@@ -356,7 +357,7 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
 
   const badgeTone = STATUS_TONE[status];
 
-  const mainActionDisabled = status === "checking" || status === "downloading" || status === "unavailable";
+  const mainActionDisabled = status === "checking" || status === "downloading" || (status === "unavailable" && !state.appInfo?.packaged);
   const mainActionLabel = (() => {
     switch (status) {
       case "checking":
@@ -366,6 +367,7 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
       case "ready":
         return "重启并安装";
       case "error":
+      case "unavailable":
         return "重试检查";
       case "available":
         return "下载更新";
@@ -374,7 +376,7 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
     }
   })();
 
-  const lastCheckLabel = checkLog[0]?.time ?? "从未检查";
+  const lastCheckLabel = checkLog[0]?.time ?? null;
 
   const handleMainAction = () => {
     if (status === "available") {
@@ -382,9 +384,13 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
       return;
     }
     if (status === "ready") {
-      // 对齐原型 restart-overlay：先遮罩，稍候再调 install()
       setRestartPending(true);
-      window.setTimeout(() => onInstall(), RESTART_OVERLAY_DELAY_MS);
+      window.setTimeout(() => {
+        void onInstall().catch((error: unknown) => {
+          setRestartPending(false);
+          showToast("error", error instanceof Error ? error.message : "安装未能启动，请稍后重试");
+        });
+      }, RESTART_OVERLAY_DELAY_MS);
       return;
     }
     onCheck();
@@ -411,21 +417,40 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
   const effectiveSource = state.updateUrl ?? "";
   const sourceValue = sourceDraft ?? effectiveSource;
   const sourceDirty = sourceDraft !== null && sourceDraft.trim() !== effectiveSource;
-  const sourceValid = /^https?:\/\//i.test(sourceValue.trim());
-  const sourceSaveDisabled = !sourceDirty || !sourceValid || status === "downloading" || status === "ready";
+  const sourceValid = isValidUpdateSource(sourceValue);
+  const sourceBusy = sourceSaving || sourceTesting || status === "checking" || status === "downloading" || status === "ready";
+  const sourceSaveDisabled = !sourceDirty || !sourceValid || sourceBusy;
 
   const handleSaveSource = async () => {
     const url = sourceValue.trim();
-    if (!/^https?:\/\//i.test(url)) {
-      showToast("error", "更新源需以 http:// 或 https:// 开头");
+    if (!isValidUpdateSource(url)) {
+      showToast("error", "请输入有效的 http:// 或 https:// 更新源地址");
       return;
     }
+    setSourceSaving(true);
     try {
-      await window.slcDesktopUpdate?.setSource(url);
+      if (!window.slcDesktopUpdate) throw new Error("更新组件不可用");
+      await window.slcDesktopUpdate.setSource(url);
       setSourceDraft(null);
-      showToast("success", url ? `更新源已保存：${url}` : "已恢复内置更新源");
-    } catch {
-      showToast("error", "更新源保存失败");
+      showToast("success", `更新源已保存：${url}`);
+    } catch (error) {
+      showToast("error", error instanceof Error ? error.message : "更新源保存失败");
+    } finally {
+      setSourceSaving(false);
+    }
+  };
+
+  const handleRestoreSource = async () => {
+    setSourceSaving(true);
+    try {
+      if (!window.slcDesktopUpdate) throw new Error("更新组件不可用");
+      const next = await window.slcDesktopUpdate.setSource("");
+      setSourceDraft(null);
+      showToast("success", next?.updateUrl ? `已恢复内置更新源：${next.updateUrl}` : "已恢复内置更新源");
+    } catch (error) {
+      showToast("error", error instanceof Error ? error.message : "恢复内置更新源失败");
+    } finally {
+      setSourceSaving(false);
     }
   };
 
@@ -437,11 +462,9 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
     }
     setSourceTesting(true);
     try {
-      const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/manifest.json`, { cache: "no-store" });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const manifest: unknown = await response.json();
-      const version = (manifest as { version?: unknown } | null)?.version;
-      showToast("success", `更新源可达${typeof version === "string" ? ` · manifest.json 版本 ${version}` : ""}`);
+      if (!window.slcDesktopUpdate) throw new Error("更新组件不可用");
+      const result = await window.slcDesktopUpdate.testSource(baseUrl);
+      showToast("success", `当前平台更新清单可用${result?.version ? ` · 版本 ${result.version}` : ""}`);
     } catch (detail) {
       showToast("error", `更新源不可达：${detail instanceof Error ? detail.message : "网络错误"}`);
     } finally {
@@ -453,17 +476,13 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
   const progressPercent = status === "ready"
     ? 100
     : Math.max(0, Math.min(100, state.progress?.percent ?? 0));
-  const progressTitle = status === "ready"
-    ? `${nextVersion} 下载完成`
-    : `正在下载 ${nextVersion}`;
-  const progressBytes = (() => {
-    const progress = state.progress;
-    if (status === "ready") {
-      return progress ? `${formatMb(progress.total)} MB / ${formatMb(progress.total)} MB · 完成` : "完成";
-    }
-    if (!progress) return "0 MB / -- MB · -- MB/s";
-    return `${formatMb(progress.transferred)} MB / ${formatMb(progress.total)} MB · ${formatMb(progress.bytesPerSecond)} MB/s`;
-  })();
+  const progress = state.progress;
+  const progressAmount = progress
+    ? `${formatMb(status === "ready" ? progress.total : progress.transferred)} / ${formatMb(progress.total)} MB`
+    : "0 / -- MB";
+  const progressSpeed = status === "downloading" && progress?.bytesPerSecond
+    ? `${formatMb(progress.bytesPerSecond)} MB/s`
+    : null;
 
   // 版本说明双来源：发现新版本时展示新版本说明（随更新清单下发），否则展示包内当前版本说明
   const showNewNotes = showNextVersion && Boolean(state.updateInfo?.releaseNotes);
@@ -493,7 +512,7 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
       items.push(["打包模式", state.appInfo.packaged ? "已打包" : "开发模式"]);
     }
     items.push(["更新源", state.updateUrl ?? "--"]);
-    items.push(["校验方式", "SHA-256（SHA256SUMS）"]);
+    items.push(["校验方式", "更新清单哈希（SHA-512）"]);
     return items;
   })();
 
@@ -502,7 +521,7 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
       <div className="conn-detail-head">
         <div>
           <h2>软件更新</h2>
-          <p>检查新版本、下载更新包并应用；更新包一律经 SHA-256 校验后安装。</p>
+          <p>检查新版本、下载更新包并应用；下载包经更新清单哈希校验。</p>
         </div>
         <div className="conn-head-actions">
           <span className={badgeTone ? `settings-update-badge settings-update-badge-${badgeTone}` : "settings-update-badge"}>
@@ -524,23 +543,29 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
             {isDesktop ? (
               <div className="settings-update-toggle-row">
                 <span className="settings-update-toggle-label">自动检查更新</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={autoCheckEnabled}
-                  aria-label="启动时自动检查"
-                  className={autoCheckEnabled ? "settings-update-switch on" : "settings-update-switch"}
-                  onClick={toggleAutoCheck}
-                />
+                <label className="slc-switch" title="启动时自动检查">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={autoCheckEnabled}
+                    aria-label="启动时自动检查"
+                    onChange={toggleAutoCheck}
+                  />
+                  <span />
+                </label>
               </div>
             ) : null}
             <div className="settings-update-card-body">
               <div className="settings-update-hero">
-                <div className="settings-update-app-icon" aria-hidden="true">
-                  <img src="./icon.svg" alt="" />
+                <div className={`settings-update-app-icon settings-update-app-icon-${platformIcon.name}`} aria-hidden="true">
+                  <img className="settings-update-app-icon-tile" src="./update-tile.svg" alt="" />
+                  {platformIcon.name === "apple"
+                    ? <span className="settings-update-app-icon-apple" />
+                    : <img src={platformIcon.src} alt="" />}
                 </div>
                 <div className="settings-update-hero-main">
                   <div className="settings-update-hero-ver">
+                    <span className="settings-update-product-name">{isDesktop ? "桌面客户端" : "当前客户端"}</span>
                     <span className="settings-update-ver-cur">{currentVersion}</span>
                     {showNextVersion ? (
                       <>
@@ -550,27 +575,26 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
                     ) : null}
                   </div>
                   <div className="settings-update-hero-meta">
-                    <span className={isDesktop ? "settings-update-badge settings-update-badge-ok" : "settings-update-badge"}>
-                      <span className="settings-update-badge-dot" aria-hidden="true" />
-                      {hostBadgeLabel(hostKind, state)}
-                    </span>
+                    <span>{hostBadgeLabel(hostKind, state)}</span>
+                    {isDesktop ? <span>· {lastCheckLabel ? `上次检查 ${lastCheckLabel}` : "尚未检查更新"}</span> : null}
                   </div>
                 </div>
-                <div className="settings-update-hero-side">
-                  {isDesktop ? (
-                    <button
-                      type="button"
-                      className="settings-update-btn settings-update-btn-primary"
-                      onClick={handleMainAction}
-                      disabled={mainActionDisabled}
-                    >
-                      {mainActionLabel}
-                    </button>
-                  ) : (
-                    <span className="settings-update-host-note">{hostActionNote(hostKind)}</span>
-                  )}
-                  <span className="settings-update-last-check">最近检查：{lastCheckLabel}</span>
-                </div>
+                {status !== "downloading" ? (
+                  <div className="settings-update-hero-side">
+                    {isDesktop ? (
+                      <button
+                        type="button"
+                        className="settings-update-btn settings-update-btn-primary"
+                        onClick={handleMainAction}
+                        disabled={mainActionDisabled}
+                      >
+                        {mainActionLabel}
+                      </button>
+                    ) : (
+                      <span className="settings-update-host-note">{hostActionNote(hostKind)}</span>
+                    )}
+                  </div>
+                ) : null}
               </div>
 
               {statusReason ? (
@@ -582,19 +606,23 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
               {showProgress ? (
                 <div className="settings-update-progress-wrap">
                   <div className="settings-update-progress-top">
-                    <span className="settings-update-progress-title">{progressTitle}</span>
+                    <span className="settings-update-progress-title">{status === "ready" ? "下载完成" : "下载进度"}</span>
                     {status === "ready" ? (
                       /* 校验通过并入顶行（原为进度条下方独立一行，完成时凭空增高导致页面抖动） */
                       <span className="settings-update-sha-chip">
                         <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" /></svg>
-                        SHA-256 校验通过
+                        下载包校验通过
                       </span>
                     ) : (
-                      <span className="settings-update-progress-bytes">{progressBytes}</span>
+                      <span className="settings-update-progress-percent">{Math.round(progressPercent)}%</span>
                     )}
                   </div>
-                  <div className="settings-update-progress-track">
-                    <SmoothProgressFill target={progressPercent} />
+                  <div className={`settings-update-progress-track${status === "ready" ? " settings-update-progress-ready" : ""}`} role="progressbar" aria-label="更新包下载进度" aria-valuenow={progressPercent} aria-valuemin={0} aria-valuemax={100}>
+                    <div className="settings-update-progress-fill" style={{ transform: `scaleX(${progressPercent / 100})` }} />
+                  </div>
+                  <div className="settings-update-progress-details">
+                    <span>{progressAmount}</span>
+                    {progressSpeed ? <span>{progressSpeed}</span> : null}
                   </div>
                 </div>
               ) : null}
@@ -660,7 +688,7 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
                         className="settings-update-btn settings-update-btn-primary"
                         onClick={() => { void handleSaveSource(); }}
                         disabled={sourceSaveDisabled}
-                        title={sourceSaveDisabled ? (sourceDirty && !sourceValid ? "需以 http:// 或 https:// 开头" : "尚未修改") : `保存 ${sourceValue.trim()}`}
+                        title={sourceSaveDisabled ? (sourceDirty && !sourceValid ? "请输入有效的 http:// 或 https:// 地址" : "尚未修改或更新正在进行") : `保存 ${sourceValue.trim()}`}
                       >
                         保存
                       </button>
@@ -668,11 +696,12 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
                         type="button"
                         className="settings-update-btn settings-update-btn-ghost"
                         onClick={() => { void handleTestSource(); }}
-                        disabled={sourceTesting || !sourceValid}
-                        title={`测试 ${sourceValue.trim() || "更新源"}/manifest.json 可达性`}
+                        disabled={sourceBusy || !sourceValid}
+                        title="测试当前平台的更新清单及下载包地址"
                       >
                         {sourceTesting ? "测试中…" : "测试"}
                       </button>
+                      <button type="button" className="settings-update-btn settings-update-btn-ghost" onClick={() => { void handleRestoreSource(); }} disabled={sourceBusy}>恢复内置地址</button>
                     </div>
                   </div>
                 </section>
@@ -722,12 +751,12 @@ export function UpdateCenterPanel(props: UpdateCenterPanelProps) {
           v4.1（2026-11-02）：换统一 logo 加载语言 —— 徽标 = icon.svg 三行日志行 + 波纹双环，
           spinner 移除（徽标即唯一动效源）；亮底不变（styles-empty-state.css）。 */}
       {restartPending ? (
-        <div className="settings-update-restart-overlay" role="alertdialog" aria-label="正在应用更新">
+        <div className={`settings-update-restart-overlay${restartSettled ? " is-settled" : ""}`} role="alertdialog" aria-label="正在应用更新">
           <div className="restart-splash">
             <LogoLoader />
             <div className="restart-splash-word">日志控制台</div>
             <div className="restart-splash-ver">正在应用更新 {nextVersion || ""}</div>
-            <div className="restart-splash-status">{restartStalled ? "重启被阻塞，可手动完成" : "即将自动重启"}</div>
+            <div className="restart-splash-status">{restartStalled ? "重启被阻塞，可手动完成" : restartSettled ? "正在准备重启" : "正在应用更新"}</div>
             {/* 2026-11-12 对接启动页语言：livebar 细进度线（不定态扫动） */}
             <span className="restart-splash-livebar" aria-hidden="true"><i /></span>
             {/* 正常重启时无需说明（状态行已表达）；仅在重启被阻塞时给出人工操作指引 */}

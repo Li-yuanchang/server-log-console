@@ -6296,6 +6296,7 @@ button.settings-pref-row + button.settings-pref-row,
 
 .settings-update-card-body {
   padding: 14px 16px;
+  container-type: inline-size;
 }
 
 /* 徽标（原型 .badge：ok / warn / err / info / dim） */
@@ -6367,19 +6368,35 @@ button.settings-pref-row + button.settings-pref-row,
   gap: 16px;
 }
 
-/* 应用图标（与加载页 / icon.svg 同源）；旧版为硬编码「SL」文字徽标，现换真图标 */
+/* 更新宿主标识：低对比度平面底色，平台标志与宿主一一对应 */
 .settings-update-app-icon {
   flex: 0 0 52px;
   width: 52px;
   height: 52px;
   border-radius: 12px;
-  overflow: hidden;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(15, 32, 51, 0.14);
+  display: grid;
+  place-items: center;
+}
+.settings-update-app-icon img.settings-update-app-icon-tile {
+  grid-area: 1 / 1;
+  width: 52px;
+  height: 52px;
 }
 .settings-update-app-icon img {
-  width: 100%;
-  height: 100%;
+  grid-area: 1 / 1;
+  width: 32px;
+  height: 32px;
   display: block;
+}
+.settings-update-app-icon-chrome img { width: 34px; height: 34px; }
+.settings-update-app-icon span.settings-update-app-icon-apple {
+  grid-area: 1 / 1;
+  width: 30px;
+  height: 30px;
+  display: block;
+  background: var(--ink-soft);
+  -webkit-mask: url("./assets/update-apple.svg") center / contain no-repeat;
+  mask: url("./assets/update-apple.svg") center / contain no-repeat;
 }
 
 .settings-update-hero-main {
@@ -6394,32 +6411,36 @@ button.settings-pref-row + button.settings-pref-row,
   flex-wrap: wrap;
 }
 
-.settings-update-ver-cur {
-  font-family: var(--mono-font-family);
-  font-size: var(--fs-xl);
-  font-weight: 650;
-  letter-spacing: -0.02em;
+.settings-update-product-name {
+  font-size: var(--fs-sm);
   color: var(--ink);
 }
 
+.settings-update-ver-cur {
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-sm);
+  color: var(--ink-soft);
+}
+
 .settings-update-ver-arrow {
-  color: var(--line-strong);
-  font-size: var(--fs-md);
+  color: var(--ink-muted);
+  font-size: var(--fs-sm);
 }
 
 .settings-update-ver-next {
   font-family: var(--mono-font-family);
-  font-size: var(--fs-xl);
-  font-weight: 650;
-  color: var(--accent);
+  font-size: var(--fs-sm);
+  color: var(--ink-soft);
 }
 
 .settings-update-hero-meta {
   display: flex;
   align-items: center;
   gap: 7px;
-  margin-top: 5px;
+  margin-top: 3px;
   flex-wrap: wrap;
+  color: var(--ink-muted);
+  font-size: var(--fs-xs);
 }
 
 .settings-update-hero-side {
@@ -6428,11 +6449,6 @@ button.settings-pref-row + button.settings-pref-row,
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
-}
-
-.settings-update-last-check {
-  font-size: var(--fs-2xs);
-  color: var(--ink-muted);
 }
 
 /* Web / 扩展宿主：主按钮位置改为各自更新方式说明 */
@@ -6507,36 +6523,58 @@ button.settings-pref-row + button.settings-pref-row,
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 7px;
+  margin-bottom: 9px;
 }
 
 .settings-update-progress-title {
   font-size: var(--fs-xs);
-  font-weight: 550;
   color: var(--ink);
 }
 
-.settings-update-progress-bytes {
+.settings-update-progress-percent {
   margin-left: auto;
+  font-family: var(--mono-font-family);
+  font-size: var(--fs-sm);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-update-progress-details {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 7px;
   font-family: var(--mono-font-family);
   font-size: var(--fs-2xs);
   color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .settings-update-progress-track {
   height: 6px;
   border-radius: 999px;
-  background: var(--panel-muted);
+  background: color-mix(in srgb, var(--panel-muted) 40%, var(--panel-strong) 60%);
   overflow: hidden;
-  border: 1px solid var(--line);
 }
 
 .settings-update-progress-fill {
+  width: 100%;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 72%, var(--on-accent)));
-  /* 宽度由 rAF 指数缓动逐帧写入（见 SmoothProgressFill），此处不做 CSS 补间 */
-  will-change: width;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 78%, var(--panel-strong)), var(--accent));
+  background-size: 200% 100%;
+  transform-origin: left center;
+  transition: transform 320ms ease-out;
+  animation: settings-update-progress-flow 2.4s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.settings-update-progress-ready .settings-update-progress-fill { animation-play-state: paused; }
+@keyframes settings-update-progress-flow {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-update-progress-fill { transition: none; animation: none; }
 }
 
 /* 校验通过徽标：并入进度条顶行（不再单独占一行，避免下载完成时卡片增高抖动） */
@@ -6549,6 +6587,11 @@ button.settings-pref-row + button.settings-pref-row,
   color: var(--green);
 }
 .settings-update-sha-chip svg { flex: 0 0 auto; }
+
+@container (max-width: 410px) {
+  .settings-update-hero { flex-wrap: wrap; }
+  .settings-update-hero-side { width: 100%; align-items: flex-start; padding-left: 68px; }
+}
 
 /* 版本说明（原型 .notes-ver / .note-group） */
 .settings-update-notes-ver {
@@ -6608,7 +6651,7 @@ button.settings-pref-row + button.settings-pref-row,
 .settings-update-note-group-feat li::before { background: var(--accent); }
 .settings-update-note-group-fix li::before { background: var(--green-dot); }
 
-/* 状态卡头部的自动检查开关（对齐 VRC：开关常驻卡片头部，不占独立设置行） */
+/* 状态卡头部的自动检查开关：复用设置页 .slc-switch 的外观与交互 */
 .settings-update-head-switch {
   margin-left: auto;
   display: inline-flex;
@@ -6619,36 +6662,6 @@ button.settings-pref-row + button.settings-pref-row,
   font-size: var(--fs-2xs);
   color: var(--ink-soft);
 }
-
-.settings-update-switch {
-  position: relative;
-  width: 34px;
-  height: 20px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  background: var(--panel-muted);
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
-  flex: 0 0 auto;
-  padding: 0;
-}
-.settings-update-switch::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--panel-strong);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 25%, transparent);
-  transition: left 0.15s;
-}
-.settings-update-switch.on {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-.settings-update-switch.on::after { left: 16px; }
 
 .settings-update-src-line {
   display: flex;
@@ -6866,29 +6879,31 @@ button.settings-pref-row + button.settings-pref-row,
   align-items: center;
   justify-content: center;
   font-family: var(--app-font-family, var(--font, -apple-system, "PingFang SC", sans-serif));
+  animation: settings-update-cover .42s cubic-bezier(.4,0,.2,1) both;
 }
+@keyframes settings-update-cover { from { opacity: 0; } to { opacity: 1; } }
 
 .restart-splash {
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  animation: settings-update-rise 0.4s cubic-bezier(0.2, 0.7, 0.3, 1);
+  animation: settings-update-rise .62s cubic-bezier(.22,1,.36,1) both;
 }
 @keyframes settings-update-rise {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: .35; transform: translateY(9px) scale(.98); }
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .restart-splash { animation: none; }
+  .restart-splash, .settings-update-restart-overlay { animation: none; }
 }
 
 /* .restart-splash-logo / -row / -spin 已删除（2026-11-02）：
    重启遮罩换统一 logo 加载语言（LogoLoader，styles-empty-state.css），
    spinner 退役、徽标即唯一动效源。 */
 .restart-splash-word {
-  font-size: 14.5px;
-  font-weight: 650;
+  font-size: 14px;
+  font-weight: 500;
   letter-spacing: -0.01em;
   color: var(--ink);
 }

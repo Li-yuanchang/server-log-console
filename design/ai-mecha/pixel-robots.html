@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>像素机甲动作原型 · Snipefish</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0a1016;--panel:#111a22;--line:#293946;--text:#e7eff2;--muted:#9fb0b9}
+    *{box-sizing:border-box}body{margin:0;color:var(--text);background:var(--bg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
+    button{font:inherit;cursor:pointer}button:focus-visible{outline:2px solid #9adbe8;outline-offset:3px}
+    .shell{max-width:1120px;margin:auto;padding:36px 24px 58px}.eyebrow{color:#87b5c3;font:12px ui-monospace,SFMono-Regular,monospace;letter-spacing:.17em}h1{margin:10px 0 8px;font-size:clamp(27px,4vw,42px);font-weight:650;letter-spacing:-.045em}p{margin:0;color:var(--muted)}.intro{max-width:750px;font-size:16px;line-height:1.7}
+    .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:24px 0 20px}.toolbar button,.actions button{border:1px solid #3b5260;border-radius:7px;background:#182733;color:#d7e7eb;padding:6px 11px;min-height:33px}.toolbar button:hover,.actions button:hover{background:#29404a}.toolbar button[aria-pressed=true],.actions button[aria-pressed=true]{background:#d2e8e8;border-color:#d2e8e8;color:#152329}.toolbar label{margin-left:10px;color:var(--muted)}input{vertical-align:middle;accent-color:#8ed2d9}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.card{--accent:#8ed2d9;border:1px solid var(--line);background:var(--panel);border-radius:12px;overflow:hidden;min-width:0}.card:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}.card-head{display:flex;align-items:start;justify-content:space-between;gap:12px;padding:18px 20px 0}.index{font:11px ui-monospace,SFMono-Regular,monospace;letter-spacing:.14em;color:var(--accent)}h2{font-size:21px;letter-spacing:-.035em;font-weight:650;margin:3px 0}.tag{color:#a9bec6;font:11px ui-monospace,SFMono-Regular,monospace;white-space:nowrap;border:1px solid #33444d;border-radius:4px;padding:4px 7px}
+    .visual{height:240px;position:relative;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 62%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 58%),linear-gradient(#14212b,#101922);margin:15px 10px 0;border:1px solid #20313d;border-radius:8px;overflow:hidden}.visual:before{content:"";position:absolute;inset:0;opacity:.22;background-image:linear-gradient(#597080 1px,transparent 1px),linear-gradient(90deg,#597080 1px,transparent 1px);background-size:20px 20px;mask-image:linear-gradient(transparent,#000 60%,transparent)}.visual:after{content:"";position:absolute;bottom:26px;width:150px;height:1px;background:linear-gradient(90deg,transparent,var(--accent),transparent);opacity:.4}.visual canvas{position:relative;z-index:1;width:240px;height:240px;image-rendering:pixelated;filter:drop-shadow(0 13px 8px #02090dbb)}
+    .details{padding:12px 20px 18px}.actual{display:flex;align-items:center;gap:13px;min-height:72px;border-bottom:1px solid #2b3b45;padding-bottom:11px}.actual canvas{width:58px;height:58px;image-rendering:pixelated;flex:none}.actual small{color:var(--accent);font:11px ui-monospace,SFMono-Regular,monospace}.actual span{color:#b2c2c8;font-size:13px}.blurb{min-height:46px;color:#b2c2c8;font-size:13px;line-height:1.6;margin:12px 0}.actions{display:flex;flex-wrap:wrap;gap:6px}.actions button{font-size:12px;padding:5px 9px;min-height:30px}.actions button.is-active{border-color:var(--accent);color:var(--accent)}
+    .note{margin-top:22px;border-top:1px solid #2b3b45;padding-top:16px;line-height:1.75;color:#a5b7bf;font-size:13px}.note a{color:#8bd3df}.note strong{color:#d6e6e9;font-weight:650}
+    @media(max-width:740px){.shell{padding:24px 15px 42px}.grid{grid-template-columns:1fr}.intro{font-size:16px}.card-head{padding:16px 16px 0}.details{padding:12px 16px 18px}.toolbar label{margin-left:0}}
+    @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
+  </style>
+</head>
+<body>
+<main class="shell">
+  <div class="eyebrow">SNIPEFISH / PIXEL ROBOT STUDY 02</div>
+  <h1>像素机甲 · 四种轮廓与动作</h1>
+  <p class="intro">按现有小精灵的像素格绘制方式重新设计。每款都同时显示放大图和产品中 58px 的实寸图；鼠标移到机甲上会触发互动。先看外形和动作，再决定是否接入设置。</p>
+  <div class="toolbar"><button id="toggle" aria-pressed="true">Ⅱ 全部暂停</button><button id="trigger">触发互动</button><label for="speed">动作速度 <input id="speed" type="range" min="60" max="180" value="100"></label></div>
+  <div id="grid" class="grid"></div>
+  <div class="note"><strong>素材调查</strong>：<a href="https://github.com/kevingoenadibrata/robofolks">robofolks</a>（MIT）提供像素格与状态动画的参考；<a href="https://github.com/CodeSky0/pixel-mecha-arena">pixel-mecha-arena</a> 和 <a href="https://github.com/NY1024/pixel-mecha-battle">pixel-mecha-battle</a>（MIT）主要以代码绘制机甲，没有可直接导入的逐帧精灵。<a href="https://github.com/KampaiRaptor/Mecha-Pixel-Game-UnrealEngine">Mecha Pixel Game</a>（MIT）的角色资源是 Unreal uasset。以下四款像素图与动作由本页原创绘制，不直接复制游戏角色。</div>
+</main>
+<script>
+const robots=[
+  {id:'bastion',number:'01',name:'堡垒',kind:'护卫机体',accent:'#8bcade',feature:'肩盾 · 长腿液压杆 · 踝部护甲',description:'迈步转移重心，抬臂敬礼，再以双臂蓄能；悬停时主动招手。',actions:['待机','敬礼','蓄能','招手']},
+  {id:'needle',number:'02',name:'游隼',kind:'高速侦察',accent:'#f6a984',feature:'雷达天线 · 背翼 · 细长反关节腿',description:'头部扫描与眨眼，背翼展开，轻点脚尖改变站姿；悬停时歪头。',actions:['待机','扫描','展翼','歪头']},
+  {id:'forge',number:'03',name:'锻虎机',kind:'工程机甲',accent:'#edc779',feature:'工业头盔 · 夹爪 · 外露膝部传动',description:'夹爪开合、右臂检修灯抬举，跺脚时传动杆压缩并点亮胸口。',actions:['待机','夹爪','检修','跺脚']},
+  {id:'flux',number:'04',name:'流光',kind:'推进机体',accent:'#b8a5f2',feature:'分叉头冠 · 轻量侧翼 · 喷射小腿',description:'侧翼摆动、核心脉冲与推进起跳，落地时腿部回弹；悬停时迎接。',actions:['待机','脉冲','推进','迎接']}
+];
+const palettes={
+  bastion:{o:'#0c1822',s:'#1a3848',m:'#407c93',h:'#9dd2db',a:'#5ccce5',w:'#e3f4ed',d:'#15303c'},
+  needle:{o:'#211a27',s:'#513b46',m:'#a26359',h:'#eab59c',a:'#ffba79',w:'#ffdfb6',d:'#342c39'},
+  forge:{o:'#251d1b',s:'#514138',m:'#a77845',h:'#e3bd70',a:'#ffd26d',w:'#f4eac9',d:'#343631'},
+  flux:{o:'#171a31',s:'#35335c',m:'#7771b4',h:'#c2b9ee',a:'#a6eaf4',w:'#edfaff',d:'#242a49'}
+};
+const grid=document.querySelector('#grid');
+grid.innerHTML=robots.map(r=>`<article class="card" data-id="${r.id}" style="--accent:${r.accent}"><div class="card-head"><div><span class="index">DESIGN / ${r.number}</span><h2>${r.name}</h2></div><span class="tag">${r.kind}</span></div><div class="visual"><canvas width="48" height="48" role="img" aria-label="${r.name}的像素动画"></canvas></div><div class="details"><div class="actual"><canvas width="48" height="48" aria-hidden="true"></canvas><div><small>58PX / 实际悬浮尺寸</small><br><span>${r.feature}</span></div></div><p class="blurb">${r.description}</p><div class="actions"><button data-action="auto" aria-pressed="true">自动轮播</button>${r.actions.map((name,i)=>`<button data-action="${i}" aria-pressed="false">${name}</button>`).join('')}</div></div></article>`).join('');
+const state=new Map(robots.map(r=>[r.id,{mode:'auto',hover:false,offset:0}]));
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');let playing=!reduced.matches,speed=1,clock=0,last=performance.now();
+function draw(canvas,id,pose,t){
+  const c=canvas.getContext('2d');c.clearRect(0,0,48,48);const p=palettes[id];c.imageSmoothingEnabled=false;
+  const box=(x,y,w,h,fill)=>{c.fillStyle=p[fill]||fill;c.fillRect(Math.round(x),Math.round(y),w,h)};
+  const plate=(x,y,w,h,fill,shine='h')=>{box(x-1,y-1,w+2,h+2,'o');box(x,y,w,h,fill);box(x+1,y+1,Math.max(1,w-3),1,shine);box(x+1,y+h-2,Math.max(1,w-2),1,'s')};
+  const dot=(x,y,fill)=>box(x,y,1,1,fill);
+  const blink=Math.floor(t/6)%17===0;
+  const stride=Math.floor(t/4)%4, shift=[0,2,0,-2][stride],lift=[0,0,3,0][stride];
+  if(id==='bastion'){
+    const greeting=pose===3,salute=pose===1,charge=pose===2,bob=stride===2?1:0;
+    // Split thighs, exposed knees, long shins and planted feet read at 58px.
+    box(19+shift,27,4,5,'s');box(26-shift,27,4,5,'s');
+    plate(17+shift,31,6,5,'m');plate(25-shift,31,6,5,'m');
+    dot(20+shift,33,'a');dot(28-shift,33,'a');
+    plate(17+shift,37-lift,5,7,'s','m');plate(26-shift,37+(stride===1?2:0),5,7,'s','m');
+    plate(15+shift,44-lift,9,2,'m');plate(25-shift,44+(stride===1?2:0),9,2,'m');
+    plate(17,25+bob,14,5,'s','m');plate(16,16+bob,16,11,'m');
+    box(18,18+bob,12,2,'h');box(20,21+bob,8,4,'s');box(22,22+bob,4,3,charge&&stride%2?'w':'a');
+    plate(11,16+bob,5,5,'m');plate(32,16+bob,5,5,'m');
+    const ly=charge?(stride%2?12:17):greeting?(stride%2?9:15):21+(stride===1?2:0);
+    const ry=salute?(stride%2?8:13):charge?(stride%2?12:17):21+(stride===3?2:0);
+    plate(9,ly+bob,6,8,'s','m');plate(33,ry+bob,6,8,'s','m');
+    box(10,ly+5+bob,4,2,'h');box(34,ry+5+bob,4,2,'h');
+    plate(18,6+bob,12,10,'s','m');box(20,4+bob,8,3,'m');
+    box(19,9+bob,10,5,'d');if(blink)box(21,12+bob,6,1,'a');else{box(20,10+bob,3,2,'a');box(25,10+bob,3,2,'a')}
+    if(charge){dot(7,15,'a');dot(40,15,'a')}
+  }else if(id==='needle'){
+    const scan=pose===1, spread=pose===2, tilt=pose===3;
+    const sway=scan?(stride-1):tilt?(stride%2?2:-1):0,wing=spread?(stride%2?5:3):1;
+    plate(10-wing,17,3,11,'s','m');plate(35+wing,17,3,11,'s','m');box(8-wing,15,4,3,'m');box(36+wing,15,4,3,'m');
+    box(20+shift,27,3,6,'s');box(26-shift,27,3,6,'s');
+    plate(19+shift,32,4,4,'m');plate(25-shift,32,4,4,'m');
+    box(20+shift,36-lift,3,7,'s');box(26-shift,36+(stride===1?2:0),3,7,'s');
+    plate(17+shift,43-lift,7,2,'m');plate(24-shift,43+(stride===1?2:0),7,2,'m');
+    plate(19,25,10,4,'s','m');plate(18,16,12,11,'s','m');box(20,19,8,2,'h');box(22,22,4,3,stride%2?'a':'m');
+    plate(14,17,4,10,'m');plate(30,17,4,10,'m');box(14,24,4,2,'h');box(30,24,4,2,'h');
+    plate(17+sway,6,14,10,'m');box(21+sway,4,6,3,'s');box(23+sway,1,2,4,'m');dot(23+sway,0,'a');
+    box(19+sway,9,10,4,'d');if(blink)box(21+sway,11,6,1,'a');else{box(20+sway+(scan?stride%2:0),10,2,2,'a');box(26+sway,10,2,2,'a')}
+    if(spread){dot(5,17,'a');dot(42,17,'a')}
+  }else if(id==='forge'){
+    const claw=pose===1,repair=pose===2,stomp=pose===3,kick=stomp&&stride%2?2:0;
+    box(19+shift,27,4,5,'s');box(26-shift,27,4,5,'s');
+    plate(18+shift,32,5,4,'m');plate(25-shift,32,5,4,'m');dot(20+shift,34,'a');dot(27-shift,34,'a');
+    plate(18+shift,37-kick-lift,5,7,'s','m');plate(25-shift,37+(stride===1?2:0),5,7,'s','m');
+    plate(16+shift,44-kick-lift,9,2,'m');plate(24-shift,44+(stride===1?2:0),9,2,'m');
+    plate(17,25,14,5,'s','m');plate(15,16,18,11,'m');plate(18,18,12,7,'s','h');box(21,20,6,4,stomp&&stride%2?'w':'a');
+    plate(10,16,5,5,'s','m');plate(33,16,5,5,'s','m');
+    box(34,12,2,4,'s');plate(34,10,9,3,'m');
+    plate(10,21,6,9,'m');plate(33,repair?(stride%2?12:16):21,6,9,'m');
+    box(9,29,8,3,'s');box(9,32,3,4,'m');box(15,32,3,4,'m');
+    if(claw){const gap=stride%2?2:0;box(7+gap,34,4,2,'a');box(17-gap,34,4,2,'a')}else box(12,33,3,2,'h');
+    if(repair){box(35,10,5,2,'w');dot(38,7,'a')}
+    plate(18,6,12,10,'s','m');box(16,5,16,3,'m');box(20,3,8,3,'h');
+    box(19,9,10,4,'d');box(20,10,3,2,'a');box(25,10,3,2,'a');
+  }else{
+    const pulse=pose===1,boost=pose===2,welcome=pose===3,jump=boost?(stride%2?3:1):0;
+    box(20+shift,27-jump,3,5,'s');box(26-shift,27-jump,3,5,'s');
+    plate(19+shift,32-jump,4,4,'m');plate(25-shift,32-jump,4,4,'m');
+    plate(19+shift,37-jump-lift,4,6,'s','m');plate(25-shift,37-jump+(stride===1?2:0),4,6,'s','m');
+    box(18+shift,44-jump-lift,7,2,'m');box(24-shift,44-jump+(stride===1?2:0),7,2,'m');
+    if(boost){box(20+shift,44-jump,2,Math.min(3,jump+1),'a');box(27-shift,44-jump,2,Math.min(3,jump+1),'a')}
+    plate(18,25-jump,12,4,'s','m');plate(17,16-jump,14,11,'m');box(19,18-jump,10,2,'h');box(21,21-jump,6,4,pulse&&stride%2?'w':'a');
+    const raise=welcome?(stride%2?5:2):0,flare=boost?(stride%2?3:1):0;
+    plate(12-flare,18-raise-jump,5,9,'s','m');plate(31+flare,18-raise-jump,5,9,'s','m');box(13-flare,23-raise-jump,3,2,'a');box(32+flare,23-raise-jump,3,2,'a');
+    plate(18,6-jump,12,10,'m');box(18,4-jump,4,3,'s');box(26,4-jump,4,3,'s');box(20,2-jump,2,3,'h');box(26,2-jump,2,3,'h');
+    box(19,9-jump,10,4,'d');if(blink)box(21,11-jump,6,1,'a');else{box(20,10-jump,3,2,'a');box(25,10-jump,3,2,'a')}
+  }
+}
+function poseFor(r,s){if(s.hover)return r.id==='bastion'?3:r.id==='needle'?3:r.id==='forge'?2:3;if(s.mode!=='auto')return Number(s.mode);return Math.floor((clock+s.offset)/14)%4}
+function render(){for(const r of robots){const card=grid.querySelector(`[data-id="${r.id}"]`),s=state.get(r.id),pose=poseFor(r,s);card.querySelectorAll('canvas').forEach(canvas=>draw(canvas,r.id,pose,clock+s.offset))}}
+function tick(now){const delta=Math.min(now-last,100);last=now;if(playing)clock+=delta/160*speed;render();requestAnimationFrame(tick)}requestAnimationFrame(tick);
+grid.addEventListener('click',e=>{const b=e.target.closest('button[data-action]');if(!b)return;const card=b.closest('.card'),s=state.get(card.dataset.id);s.mode=b.dataset.action;card.querySelectorAll('.actions button').forEach(button=>{const active=button===b;button.classList.toggle('is-active',active);button.setAttribute('aria-pressed',String(active))});render()});
+grid.querySelectorAll('.card').forEach(card=>{const s=state.get(card.dataset.id),visual=card.querySelector('.visual');visual.addEventListener('mouseenter',()=>{s.hover=true;render()});visual.addEventListener('mouseleave',()=>{s.hover=false;render()})});
+document.querySelector('#toggle').onclick=e=>{playing=!playing;e.currentTarget.textContent=playing?'Ⅱ 全部暂停':'▶ 全部播放';e.currentTarget.setAttribute('aria-pressed',String(playing))};
+document.querySelector('#trigger').onclick=()=>{for(const s of state.values())s.hover=true;render();setTimeout(()=>{for(const s of state.values())s.hover=false;render()},1600)};
+document.querySelector('#speed').oninput=e=>speed=Number(e.target.value)/100;
+reduced.addEventListener('change',()=>{playing=!reduced.matches;document.querySelector('#toggle').textContent=playing?'Ⅱ 全部暂停':'▶ 全部播放';document.querySelector('#toggle').setAttribute('aria-pressed',String(playing))});
+</script>
+</body>
+</html>

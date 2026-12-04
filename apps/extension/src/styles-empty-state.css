@@ -381,15 +381,21 @@ html[data-splash] .lg-unit{animation:none !important}
 
 /* L4.2 重启遮罩：LogoLoader 与既有 .restart-splash 结构的间距衔接 */
 .restart-splash .lg-rip{margin-bottom:14px}
+.restart-splash .lg-mark{box-shadow:none;animation:restart-breathe 2s ease-in-out infinite}
+.restart-splash .lg-ring{border-color:color-mix(in srgb,var(--accent) 23%,transparent);animation:restart-ring 2s ease-in-out infinite}
+.restart-splash .lg-ring-2{inset:-9px;border-color:color-mix(in srgb,var(--accent) 13%,transparent);animation-delay:-1s}
+@keyframes restart-breathe{0%,100%{transform:scale(.985)}50%{transform:scale(1.025)}}
+@keyframes restart-ring{0%,100%{opacity:.3;transform:scale(.97)}50%{opacity:.8;transform:scale(1.04)}}
 .restart-splash .restart-splash-status{margin-top:16px}
 /* 重启遮罩舞台语言与启动页对齐（2026-11-12）：accent 辉光 + livebar 细进度线 */
 .settings-update-restart-overlay{background:
   radial-gradient(1200px 620px at 14% -14%, color-mix(in srgb,var(--accent) 12%,transparent), transparent 70%),
   radial-gradient(1000px 580px at 100% 116%, color-mix(in srgb,var(--accent) 6%,transparent), transparent 66%),
   linear-gradient(180deg, color-mix(in srgb,var(--panel) 70%,var(--bg)) 0%, var(--bg) 62%)}
-.restart-splash-livebar{margin-top:16px;width:220px;height:5px;border-radius:999px;background:color-mix(in srgb,var(--ink) 8%,transparent);overflow:hidden;position:relative}
-.restart-splash-livebar i{position:absolute;top:0;bottom:0;left:0;width:42%;border-radius:999px;background:var(--accent);animation:lg-slide 1.4s ease-in-out infinite}
-@media (prefers-reduced-motion:reduce){.restart-splash-livebar i{animation:none}}
+.restart-splash-livebar{margin-top:16px;width:160px;height:2px;border-radius:999px;background:color-mix(in srgb,var(--accent) 12%,transparent);overflow:hidden;position:relative}
+.restart-splash-livebar i{position:absolute;top:0;bottom:0;left:0;width:42%;border-radius:999px;background:var(--accent);animation:restart-travel 1.5s cubic-bezier(.4,0,.2,1) infinite}
+@keyframes restart-travel{0%{transform:translateX(-105%)}52%{transform:translateX(92%)}100%{transform:translateX(245%)}}
+@media (prefers-reduced-motion:reduce){.restart-splash .lg-mark,.restart-splash .lg-ring,.restart-splash-livebar i{animation:none}}
 
 /* ============================================================================
    目录加载中的同构骨架行（2026-11-12 重做；此前用 connect-spinner 旧语言）

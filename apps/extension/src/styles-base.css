@@ -32,7 +32,7 @@
   --shell-soft: #111111;
   --shell-ink: #d7dde5;
   --log-font-size: 12px;
-  --terminal-font-size: 11px;
+  --terminal-font-size: 12px;
   font-family: "SF Pro SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   color: var(--ink);
   background: var(--bg);

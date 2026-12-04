@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang='zh-CN'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>设置 · Server Log Console</title>
+<link rel='stylesheet' href='tokens.css'>
+<link rel='stylesheet' href='base.css'>
+<style>
+@layer features {
+  .st-nav { display: flex; flex-direction: column; gap: 2px; }
+  .st-nav .list-item { cursor: pointer; }
+  .st-nav .list-item[aria-current='true'] { background: var(--accent-soft); color: var(--accent); }
+  .st-nav .badge { margin-left: auto; }
+  .st-body { flex: 1; min-height: 0; overflow: auto; }
+  .st-wrap { max-width: 760px; margin: 0 auto; padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); }
+  .st-wrap h1 { font-size: var(--fs-l); font-weight: var(--fw-s); }
+  .st-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; border-bottom: 1px solid var(--line); }
+  .st-row:last-child { border-bottom: 0; }
+  .st-row .st-lab { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .st-row .st-lab b { font-weight: var(--fw-m); }
+  .st-row .st-ctl { flex: none; width: 240px; display: flex; justify-content: flex-end; }
+  .st-row[data-dirty='true'] .st-lab b::after { content: ' ·'; color: var(--accent); }
+  .st-save { position: sticky; bottom: 0; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--line); background: var(--surface); }
+  .st-risk { width: 100%; display: flex; flex-direction: column; gap: var(--sp-1); }
+  .st-risk .reason.err { color: var(--err); }
+  .st-risk .reason.ok { color: var(--ok); }
+  .reason.err { color: var(--err); }
+  .reason.ok { color: var(--ok); }
+  .st-row .st-ctl:has(.seg) { width: auto; }
+  /* 数字框只需容纳 5–6 位，不随控件列拉到 240px；下拉框窄屏下也不铺满整行 */
+  .st-row .st-ctl .input.num { width: 120px; }
+  .st-row .st-ctl .select, .st-row .st-ctl .st-secret { max-width: 320px; }
+  .st-secret [aria-pressed='true'] { color: var(--accent); }
+  .st-imp-sum { margin-top: var(--sp-2); }
+  .st-wrap.wide { max-width: 1080px; }
+  .st-split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--sp-4); align-items: start; }
+  .st-prev { position: sticky; top: 0; }
+  .st-prev .card-body { display: flex; flex-direction: column; gap: var(--sp-3); }
+  .st-prev-log { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-m); background: var(--surface-2); line-height: var(--lh-mono); }
+  .st-prev-log > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .st-prev-prog { display: flex; flex-direction: column; gap: var(--sp-1); }
+  .st-blk { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+  .st-acc { display: flex; gap: var(--sp-2); }
+  .st-sw { width: 22px; height: 22px; border-radius: var(--r-full); border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
+  .st-sw[data-acc='indigo'] { background: var(--swatch-indigo); }
+  .st-sw[data-acc='sage'] { background: var(--ok); }
+  .st-sw[data-acc='steel'] { background: var(--info); }
+  .st-sw[data-acc='sand'] { background: var(--warn); }
+  .st-sw[data-acc='neutral'] { background: var(--ink); }
+  .st-sw[aria-checked='true'] { background: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .st-sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .st-secret input { flex: 1; min-width: 0; }
+  .st-srv-list { display: flex; flex-direction: column; padding: var(--sp-1); border: 1px solid var(--line); border-radius: var(--r-m); }
+  .st-srv { cursor: default; }
+  .st-srv b { font-weight: var(--fw-m); color: var(--ink); }
+  .st-srv .st-srv-s { min-width: 88px; text-align: right; }
+  .st-imp-list { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-3); }
+  .st-imp { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-m); }
+  .st-imp .check { flex: 1; min-width: 0; }
+  .st-imp[data-kind='same'] { color: var(--ink-4); background: var(--surface-2); }
+  .st-diff { flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; padding-left: var(--sp-6); font-size: var(--fs-s); }
+  .st-diff > div { display: flex; align-items: center; gap: var(--sp-2); }
+  .st-diff del { color: var(--err); }
+  .st-diff ins { color: var(--ok); text-decoration: none; }
+  .st-ul { margin: 0; padding-left: var(--sp-4); list-style: disc; color: var(--ink-2); display: flex; flex-direction: column; gap: 2px; }
+  .st-log { display: flex; flex-direction: column; gap: var(--sp-3); }
+  .st-ver { display: flex; gap: var(--sp-3); align-items: baseline; }
+  .st-ver > b { flex: none; width: 120px; display: inline-flex; gap: var(--sp-1); align-items: center; }
+  .st-upd { display: flex; flex-direction: column; gap: var(--sp-1); }
+  .st-skel { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) 0; }
+  /* 搜索结果：按钮化的列表项，可 Tab / Enter */
+  .st-hits { display: flex; flex-direction: column; padding: var(--sp-1); }
+  .st-hits .list-item { width: 100%; text-align: left; gap: var(--sp-3); }
+  .st-hits .list-item .hint { flex: none; }
+  .st-wrap h1 .hint { font-weight: var(--fw-r); margin-left: var(--sp-1); }
+  .st-row.st-flash { animation: st-flash 1.6s var(--ease); }
+  @keyframes st-flash { from { background: var(--accent-soft-2); } }
+  @container app (max-width: 960px) {
+    .st-split { grid-template-columns: minmax(0, 1fr); }
+    .st-prev { position: static; }
+  }
+  @container app (max-width: 720px) {
+    .st-wrap { padding: var(--sp-3); gap: var(--sp-3); }
+    .st-row { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+    .st-row .st-ctl { width: auto; justify-content: flex-start; }
+  }
+}
+</style>
+</head>
+<body>
+<script src='shell.js'></script>
+<script>
+const { icon, esc, toast, $, $$ } = SLC;
+const SECTIONS = [
+  { id: 'conn', icon: 'plug', label: '连接', rows: [
+    { k: '_servers', block: true, label: '服务器列表', sub: '编辑连接与凭证在侧边抽屉内完成，不离开设置页', tools: () => `<button class='btn s' data-act='st-srvAdd'>${icon('plus', 's')}添加</button><button class='btn s' data-act='st-import'>${icon('download', 's')}从 FinalShell 导入</button>`, html: () => `<div class='st-srv-list' id='st-srv'>${srvHtml()}</div>` },
+    { k: 'timeout', t: 'num', label: '连接超时（秒）', sub: '3–120', d: 15, min: 3, max: 120 },
+    { k: 'holdMin', t: 'num', label: '断线会话保留（分钟）', sub: '在此期间可无损重连，0 表示不保留', d: 5, min: 0, max: 60 },
+    { k: 'autoReconnect', t: 'sw', label: '自动重连实时日志', sub: '', d: true },
+    { k: 'restore', t: 'sw', label: '启动时恢复上次会话', sub: '重新打开应用后回到上次的服务器与模式', d: true },
+  ] },
+  { id: 'appearance', icon: 'sun', label: '外观', preview: true, rows: [
+    { k: 'theme', t: 'seg', label: '主题', sub: '跟随系统时随 OS 深浅色切换；改动立即生效', opts: ['light:浅色', 'dark:深色', 'system:跟随系统'], d: 'system', pref: true },
+    { k: 'accent', t: 'accent', label: '强调色', sub: '按钮、选中态、进度条使用的主色', opts: ['indigo:靛蓝', 'sage:鼠尾草', 'steel:钢蓝', 'sand:沙金', 'neutral:中性'], d: 'indigo', pref: true },
+    { k: 'density', t: 'seg', label: '界面密度', sub: '紧凑适合小屏和大量日志', opts: SLC.DENSITY.map((x) => `${x.value}:${x.label}`), d: 'compact', pref: true },
+  ] },
+  { id: 'terminal', icon: 'terminal', label: '终端', rows: [
+    { k: 'fontSize', t: 'num', label: '字号', sub: '10–24', d: 13, min: 10, max: 24 },
+    { k: 'scrollback', t: 'num', label: '回滚行数', sub: '1000–100000', d: 10000, min: 1000, max: 100000 },
+    { k: 'heartbeat', t: 'num', label: '心跳间隔（秒）', sub: '保活周期，5–120', d: 25, min: 5, max: 120 },
+    { k: 'copyOnSelect', t: 'sw', label: '选中即复制', sub: '', d: false },
+  ] },
+  { id: 'logs', icon: 'fileText', label: '日志', rows: [
+    { k: 'ctxLines', t: 'num', label: '默认上下文行数', sub: '检索命中前后各显示的行数，0–50', d: 3, min: 0, max: 50 },
+    { k: 'sliceKB', t: 'num', label: '切片大小（KB）', sub: '大文件每次读取的字节数，64–4096', d: 256, min: 64, max: 4096 },
+    { k: 'maxHits', t: 'num', label: '最大命中数', sub: '超过后停止检索并提示，避免卡顿', d: 5000, min: 100, max: 100000 },
+    { k: 'rememberQuery', t: 'sw', label: '记住上次检索条件', sub: '', d: true },
+  ] },
+  { id: 'ai', icon: 'sparkles', label: 'AI', rows: [
+    { k: 'aiProvider', t: 'sel', label: '服务商', sub: '「自定义」可接入任意 OpenAI 兼容接口', opts: ['openai:OpenAI', 'anthropic:Anthropic', 'deepseek:DeepSeek', 'qwen:通义千问', 'custom:自定义（OpenAI 兼容）'], d: 'openai' },
+    { k: 'aiKey', t: 'secret', label: 'API 密钥', sub: '加密保存在本机凭证库，不会上传；默认掩码显示', d: '', keep: true, ph: '粘贴 API 密钥' },
+    { k: 'aiLevel', t: 'seg', label: '默认授权档位', sub: '新会话使用此档位，可在 AI 面板内临时调整；高风险命令在任何档位都需二次确认', opts: ['suggest:仅建议', 'confirm:确认后执行', 'auto:自动执行'], d: 'confirm' },
+  ] },
+  { id: 'security', icon: 'shield', label: '安全', rows: [
+    { k: '_danger', t: 'html', label: '高风险命令二次确认', sub: '命中规则的命令在终端、批量命令和 AI 执行前都会弹出确认并显示原文，不受授权档位影响', html: () => `<span class='chip ok'>${icon('check', 'xs')}始终开启</span>` },
+    { k: '_risk', block: true, label: '命令风险检测', sub: '规则由应用统一维护，终端、批量命令、AI 共用同一套；输入命令即可实时查看结果', html: () => riskHtml() },
+    { k: '_cred', t: 'act', label: '本机已保存凭证', sub: '保存在 ~/.server-log-console/，共 3 条', btn: '清除全部凭证', danger: true },
+    { k: '_reset', t: 'act', label: '恢复默认设置', sub: '不影响服务器列表、凭证与 AI 密钥', btn: '恢复默认', danger: true },
+  ] },
+  { id: 'gateway', icon: 'server', label: '网关', rows: [
+    { k: '_gwState', t: 'html', label: '运行状态', sub: '本地网关仅本机可访问，浏览器与桌面端都经由它连接服务器', html: () => gwChip() },
+    { k: 'gwPort', t: 'num', label: '监听端口', sub: '1–65535，保存后重启网关生效', d: 17890, min: 1, max: 65535, int: true },
+    { k: '_gwRestart', t: 'act', label: '重启网关', sub: '正在运行的后台任务会中断', btn: '重启网关', danger: true, disabled: () => GW.state !== 'ok' && '网关正在重启' },
+    { k: '_gwDiag', t: 'act', label: '诊断信息', sub: '版本、网关、会话与任务状态，不含密码和密钥', btn: '复制诊断信息' },
+  ] },
+  { id: 'update', icon: 'refresh', label: '更新', rows: [
+    { k: '_ver', t: 'html', label: '当前版本', sub: 'Server Log Console 桌面端', html: () => `<span class='chip accent mono'>0.3.337</span>` },
+    { k: 'channel', t: 'seg', label: '更新通道', sub: '预览通道更早获得新功能，稳定性略低', opts: ['stable:稳定', 'preview:预览'], d: 'stable' },
+    { k: '_updCheck', t: 'act', label: '检查更新', sub: () => UPD_SUB[UPD.state], btn: () => (UPD.state === 'checking' ? `${icon('loader', 'xs spin')}检查中…` : '检查更新'), disabled: () => (UPD.state === 'checking' && '正在检查更新') || (UPD.state === 'downloading' && '正在下载更新') },
+    { k: '_updResult', block: true, when: () => UPD.state !== 'idle', label: '检查结果', sub: '', html: () => updHtml() },
+    { k: '_updLog', block: true, label: '更新日志', sub: '最近 3 个版本', html: () => logHtml() },
+  ] },
+];
+/* ── 演示状态：网关 / 更新 / 导入 ── */
+const GW = { state: 'ok', port: 17890 };
+const UPD = { state: 'idle', progress: 0 };
+const NEXT_VER = '0.3.338';
+const NEXT_NOTES = ['日志检索支持保存条件模板', '修复网关重启后实时日志不会自动重连'];
+const UPD_SUB = { idle: '上次检查：今天 09:12', checking: '正在连接更新服务器…', available: `发现新版本 ${NEXT_VER}`, downloading: `正在下载 ${NEXT_VER}…`, ready: '下载完成，正在重启应用…' };
+const CHANGELOG = [
+  { v: '0.3.337', d: '11-25', notes: ['工作区回归满幅，滚动条交还单一权威'] },
+  { v: '0.3.336', d: '11-24', notes: ['修复重连后远端 shell 出现乱码应答', '终端、对比、预览改为懒加载，首屏更快'] },
+  { v: '0.3.335', d: '11-22', notes: ['AI 可按授权档位自动执行命令', 'AI 面板支持最小化悬浮球与拖拽宽度'] },
+];
+const IMPORT = [
+  { kind: 'new', name: 'staging-web-02', host: '10.0.5.12' },
+  { kind: 'new', name: '批处理-job-01', host: '10.0.7.30' },
+  { kind: 'mod', name: '测试-127.122', host: '192.168.127.122', diff: [['端口', '22', '2222'], ['用户名', 'app', 'deploy'], ['密码', '', null]] },
+  { kind: 'mod', name: 'db-内网-03', host: '10.8.1.3', diff: [['连接路径', '堡垒机 jms-prod', '堡垒机 jms-prod-2']] },
+  { kind: 'same', name: 'prod-api-01', host: '10.0.3.21' },
+  { kind: 'same', name: 'gw-edge-01', host: '172.16.0.8' },
+];
+const SRV_DOT = { ok: 'ok', warn: 'warn', hold: 'hold', err: 'err', connecting: 'info pulse' };
+const srvTxt = (s) => ({ ok: `${s.latency}ms`, warn: `延迟 ${s.latency}ms`, hold: '会话保留中', err: '已断开', connecting: '连接中…' }[s.state] || '');
+function srvHtml() {
+  if (!SLC.sessions.length) return `<div class='empty'><h2>还没有服务器</h2><p>点击「添加」手动录入，或从 FinalShell 导入。</p></div>`;
+  return SLC.sessions.map((s) => `<div class='list-item st-srv'><span class='dot ${SRV_DOT[s.state] || ''}'></span><b>${esc(s.name)}</b><span class='mono hint grow'>${esc(s.user)}@${esc(s.host)}:${s.port} · ${esc(s.via)}</span><span class='hint st-srv-s'>${srvTxt(s)}</span>`
+    + `<button class='icon-btn s' data-act='st-srvTest' data-id='${s.id}' data-tip='测试连接' aria-label='测试连接 ${esc(s.name)}'>${icon('activity', 'xs')}</button>`
+    + `<button class='icon-btn s' data-act='st-srvEdit' data-id='${s.id}' data-tip='编辑连接与凭证' aria-label='编辑 ${esc(s.name)}'>${icon('pencil', 'xs')}</button></div>`).join('');
+}
+function riskHtml() {
+  return `<div class='st-risk'><div class='input-wrap'>${icon('shield', 's')}<input class='mono' id='st-risk' placeholder='输入一条命令，实时检测是否需要二次确认' aria-label='检测命令' aria-describedby='st-risk-out' autocomplete='off' spellcheck='false'></div><span class='reason' id='st-risk-out' aria-live='polite'>输入命令后实时显示检测结果</span></div>`;
+}
+function gwChip() {
+  return GW.state === 'ok'
+    ? `<span class='chip ok'><span class='dot ok'></span>运行中 · <span class='mono'>127.0.0.1:${GW.port}</span></span>`
+    : `<span class='chip warn'>${icon('loader', 'xs spin')}重启中…</span>`;
+}
+function updHtml() {
+  if (UPD.state === 'checking') return `<div class='st-skel' aria-busy='true' aria-label='正在检查更新'><div class='skeleton' style='height:14px;width:40%'></div><div class='skeleton' style='height:12px;width:75%'></div><div class='skeleton' style='height:12px;width:60%'></div></div>`;
+  if (UPD.state === 'downloading') return `<div class='st-upd'><div class='row'><span class='hint grow'>正在下载 ${NEXT_VER} · 18.4 MB</span><span class='hint mono' id='st-upd-pct'>${UPD.progress}%</span></div><div class='progress'><i id='st-upd-bar' style='width:${UPD.progress}%'></i></div></div>`;
+  if (UPD.state === 'ready') return `<div class='notice'>${icon('check', 's')}<span>${NEXT_VER} 下载完成，正在重启应用…</span></div>`;
+  return `<div class='notice info'>${icon('download', 's')}<div class='grow st-upd'><b>${NEXT_VER} 可用 · ${saved.channel === 'preview' ? '预览' : '稳定'}通道 · 18.4 MB</b><ul class='st-ul'>${NEXT_NOTES.map((n) => `<li>${esc(n)}</li>`).join('')}</ul><div class='row'><button class='btn primary s' data-act='st-updGo'>下载并重启</button><button class='btn ghost s' data-act='st-updLater'>稍后</button></div></div></div>`;
+}
+function logHtml() {
+  return `<div class='st-log'>${CHANGELOG.map((c) => `<div class='st-ver'><b><span class='chip mono'>${c.v}</span></b><div class='grow'><span class='hint'>${c.d}</span><ul class='st-ul'>${c.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div></div>`).join('')}</div>`;
+}
+function prevHtml() {
+  return `<aside class='card st-prev' aria-label='外观预览'><div class='card-head'>${icon('eye', 's')}<span class='grow'>预览样张</span><span class='hint'>实时</span></div><div class='card-body'>`
+    + `<div class='row wrap'><button class='btn primary s' tabindex='-1'>主要操作</button><button class='btn s' tabindex='-1'>次要操作</button><button class='btn ghost s' tabindex='-1'>取消</button></div>`
+    + `<div class='row wrap'><span class='chip accent'>已选中</span><span class='chip ok'>${icon('check', 'xs')}已连接</span><span class='chip warn'>延迟 412ms</span><span class='chip err'>已断开</span></div>`
+    + `<div class='st-prev-log mono' aria-hidden='true'><div><span class='muted'>13:02:11</span> <span class='lv-info'>INFO</span> 网关已启动，监听本机端口</div><div><span class='muted'>13:02:14</span> <span class='lv-warn'>WARN</span> 心跳超时，正在重试（1/3）</div><div><span class='muted'>13:02:19</span> <span class='lv-error'>ERROR</span> 读取切片失败：连接已重置</div></div>`
+    + `<div class='st-prev-prog'><div class='row'><span class='hint grow'>检索 app.log</span><span class='hint mono'>62%</span></div><div class='progress'><i style='width:62%'></i></div></div>`
+    + `</div></aside>`;
+}
+
+const ALL = SECTIONS.flatMap((s) => s.rows.map((r) => Object.assign(r, { sec: s.id })));
+/* 可保存项：排除动作/展示行（_ 前缀）和即时生效的外观项 */
+const isVal = (r) => r.k[0] !== '_' && !r.pref;
+const stored = (() => { try { return JSON.parse(localStorage.getItem('slc-settings') || '{}'); } catch (err) { return {}; } })();
+const saved = Object.fromEntries(ALL.filter(isVal).map((r) => [r.k, r.k in stored ? stored[r.k] : r.d]));
+const draft = Object.assign({}, saved);
+GW.port = saved.gwPort;
+const ALIAS = { general: 'appearance', data: 'security' };
+const secOf = (h) => { const id = ALIAS[h] || h; return SECTIONS.some((s) => s.id === id) ? id : null; };
+let cur = secOf(location.hash.slice(1)) || 'conn';
+if (ALIAS[location.hash.slice(1)]) history.replaceState(null, '', '#' + cur);
+const dirtyKeys = () => Object.keys(draft).filter((k) => draft[k] !== saved[k]);
+const dyn = (f) => (typeof f === 'function' ? f() : f);
+const subOf = (r) => dyn(r.sub) || '';
+const prefOf = (k) => SLC.prefs.get(k, ALL.find((r) => r.k === k).d);
+const errOf = (r) => {
+  if (r.t !== 'num') return '';
+  const v = draft[r.k];
+  if (Number.isFinite(v) && v >= r.min && v <= r.max && (!r.int || Number.isInteger(v))) return '';
+  return r.int ? `需为 ${r.min}–${r.max} 之间的整数` : `需在 ${r.min}–${r.max} 之间`;
+};
+
+function ctl(r) {
+  const v = r.pref ? prefOf(r.k) : draft[r.k];
+  const opts = () => r.opts.map((o) => o.split(':'));
+  if (r.t === 'html') return r.html();
+  if (r.t === 'sw') return `<button class='switch' role='switch' data-k='${r.k}' aria-checked='${!!v}' aria-label='${esc(r.label)}'></button>`;
+  if (r.t === 'seg') return `<div class='seg' data-seg ${r.pref ? `data-pref='${r.k}'` : `data-k='${r.k}'`} role='group' aria-label='${esc(r.label)}'>${opts().map(([a, lab]) => `<button data-v='${a}' aria-pressed='${v === a}'>${lab}</button>`).join('')}</div>`;
+  if (r.t === 'accent') return `<div class='st-acc' role='radiogroup' aria-label='${esc(r.label)}'>${opts().map(([a, lab]) => `<button class='st-sw' role='radio' data-acc='${a}' aria-checked='${v === a}' tabindex='${v === a ? 0 : -1}' aria-label='${lab}' data-tip='${lab}'></button>`).join('')}</div>`;
+  if (r.t === 'sel') return `<select class='select' data-k='${r.k}' aria-label='${esc(r.label)}'>${opts().map(([a, lab]) => `<option value='${a}'${v === a ? ' selected' : ''}>${lab}</option>`).join('')}</select>`;
+  if (r.t === 'secret') return `<div class='input-wrap st-secret'>${icon('key', 's')}<input class='mono' type='password' data-k='${r.k}' value='${esc(v)}' placeholder='${esc(r.ph || '')}' autocomplete='off' spellcheck='false' aria-label='${esc(r.label)}'><button class='icon-btn s' data-act='st-reveal' aria-pressed='false' aria-label='显示密钥' data-tip='显示密钥'>${icon('eye', 'xs')}</button></div>`;
+  if (r.t === 'num') return `<input class='input num' type='number' data-k='${r.k}' value='${Number.isFinite(v) ? v : ''}' min='${r.min}' max='${r.max}' step='1' aria-label='${esc(r.label)}'>`;
+  const why = r.disabled && r.disabled();
+  return `<button class='btn s ${r.danger ? 'danger' : ''}' data-act='st-${r.k.slice(1)}'${why ? ` aria-disabled='true' data-reason='${esc(why)}'` : ''}>${dyn(r.btn)}</button>`;
+}
+function renderNav() {
+  $('#st-nav').innerHTML = SECTIONS.map((s) => { const n = s.rows.filter((r) => dirtyKeys().includes(r.k)).length;
+    return `<div class='list-item' data-act='st-nav' data-id='${s.id}' aria-current='${s.id === cur}'>${icon(s.icon, 's')}${s.label}${n ? `<span class='badge'>${n}</span>` : ''}</div>`; }).join('');
+}
+function renderBody() {
+  const s = SECTIONS.find((x) => x.id === cur);
+  const main = $('#st-main');
+  main.className = 'st-wrap' + (s.preview ? ' wide' : '');
+  const card = `<section class='card'><div class='card-body'>${s.rows.map(rowHtml).join('')}</div></section>`;
+  main.innerHTML = `<h1>${s.label}</h1>` + (s.preview ? `<div class='st-split'>${card}${prevHtml()}</div>` : card);
+}
+function rowHtml(r) {
+  if (r.when && !r.when()) return '';
+  const e = errOf(r);
+  const sub = subOf(r);
+  const lab = `<div class='st-lab'><b>${r.label}</b>${sub ? `<span class='hint'>${sub}</span>` : ''}${e ? `<span class='reason err'>${e}</span>` : ''}</div>`;
+  if (r.block) return `<div class='st-row st-blk' data-row='${r.k}'><div class='row'>${lab}${r.tools ? `<div class='row'>${r.tools()}</div>` : ''}</div>${r.html()}</div>`;
+  return `<div class='st-row' data-row='${r.k}' data-dirty='${isVal(r) && draft[r.k] !== saved[r.k]}'>${lab}<div class='st-ctl'>${ctl(r)}</div></div>`;
+}
+/* 只在当前分区可见且不在搜索态时重绘，避免打断用户输入 */
+function rerender(id) { const q = $('#st-q'); if (cur === id && !(q && q.value.trim())) refresh(); else renderNav(); }
+function go(id) { cur = id; const q = $('#st-q'); if (q) q.value = ''; history.replaceState(null, '', '#' + cur); refresh(); }
+function renderSave() {
+  const d = dirtyKeys();
+  const bad = ALL.find((r) => errOf(r));
+  $('#st-save').hidden = !d.length;
+  $('#st-save-txt').textContent = `${d.length} 项修改未保存`;
+  const b = $(`[data-act='st-apply']`);
+  if (bad) { b.setAttribute('aria-disabled', 'true'); b.dataset.reason = `「${bad.label}」${errOf(bad)}`; } else b.removeAttribute('aria-disabled');
+  renderNav();
+}
+function refresh() { renderBody(); renderSave(); }
+function setVal(k, v) {
+  draft[k] = v;
+  const r = ALL.find((x) => x.k === k);
+  const row = document.querySelector(`.st-row[data-row='${k}']`);
+  if (row) {
+    row.dataset.dirty = String(draft[k] !== saved[k]);
+    const old = row.querySelector('.st-lab > .reason'); if (old) old.remove();
+    const e = errOf(r); if (e) row.querySelector('.st-lab').insertAdjacentHTML('beforeend', `<span class='reason err'>${e}</span>`);
+  }
+  renderSave();
+}
+function apply() {
+  const ks = dirtyKeys();
+  ks.forEach((k) => { saved[k] = draft[k]; });
+  /* AI 密钥走本机凭证库，不写 localStorage */
+  const { aiKey, ...persist } = saved;
+  localStorage.setItem('slc-settings', JSON.stringify(persist));
+  refresh();
+  if (ks.includes('gwPort') && saved.gwPort !== GW.port) toast(`设置已保存，端口 ${saved.gwPort} 将在重启网关后生效`, 'ok', { action: { label: '重启网关', run: restartGw } });
+  else toast('设置已保存', 'ok');
+}
+
+/* ── 外观：即时生效，不计入未保存 ── */
+function setPref(k, v) { SLC.prefs.set(k, v); syncPrefs(); }
+function syncPrefs() {
+  $$('[data-seg][data-pref]').forEach((g) => { const v = prefOf(g.dataset.pref); g.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.v === v))); });
+  $$('.st-sw[data-acc]').forEach((x) => { const on = x.dataset.acc === prefOf('accent'); x.setAttribute('aria-checked', String(on)); x.tabIndex = on ? 0 : -1; });
+}
+
+/* ── 连接：添加服务器 / FinalShell 导入（字段级变更预览）── */
+function addSrvDrawer() {
+  SLC.drawer({
+    title: '添加服务器', icon: 'plus',
+    html: `<div class='field'><label for='ns-name'>名称</label><input class='input' id='ns-name' autocomplete='off'></div>`
+      + `<div class='row'><div class='field grow'><label for='ns-host'>主机</label><input class='input mono' id='ns-host' autocomplete='off'></div><div class='field' style='width:88px'><label for='ns-port'>端口</label><input class='input mono' id='ns-port' value='22'></div></div>`
+      + `<div class='field'><label for='ns-user'>用户名</label><input class='input mono' id='ns-user' value='root'></div>`
+      + `<div class='field'><label>认证方式</label><div class='seg block' data-seg><button aria-pressed='true'>密码</button><button aria-pressed='false'>私钥</button></div></div>`
+      + `<div class='field'><label for='ns-pwd'>密码</label><input class='input' id='ns-pwd' type='password' autocomplete='new-password'><span class='hint'>${icon('shield', 'xs')} 加密保存在本机凭证库，不会上传。</span></div>`
+      + `<div class='field'><label>连接路径</label><div class='seg block' data-seg><button aria-pressed='true'>直连</button><button aria-pressed='false'>JumpServer 堡垒机</button></div></div>`,
+    foot: `<button class='btn ghost' data-act='ns-test'>${icon('activity', 's')}测试连接</button><span class='grow'></span><button class='btn ghost' data-close>取消</button><button class='btn primary' data-act='ns-add'>添加</button>`,
+    onAction: (act, api) => {
+      if (act !== 'ns-add' && act !== 'ns-test') return;
+      const q = (id) => api.el.querySelector('#' + id);
+      api.el.querySelectorAll('.field > .reason').forEach((x) => x.remove());
+      const port = +q('ns-port').value;
+      const bad = [
+        ['ns-name', act === 'ns-add' && !q('ns-name').value.trim() && '请填写名称'],
+        ['ns-host', !q('ns-host').value.trim() && '请填写主机地址'],
+        ['ns-port', !(Number.isInteger(port) && port >= 1 && port <= 65535) && '端口需为 1–65535 的整数'],
+      ].filter((x) => x[1]);
+      bad.forEach(([id, m]) => q(id).closest('.field').insertAdjacentHTML('beforeend', `<span class='reason err'>${m}</span>`));
+      if (bad.length) { q(bad[0][0]).focus(); return; }
+      const target = `${q('ns-user').value.trim() || 'root'}@${q('ns-host').value.trim()}:${port}`;
+      if (act === 'ns-test') { toast(`正在测试 ${target}…`, 'info', { duration: 900 }); setTimeout(() => toast(`连接正常 · ${target}`, 'ok'), 900); return; }
+      const name = q('ns-name').value.trim();
+      api.close();
+      toast(`已添加服务器 ${name}`, 'ok');
+    },
+  });
+}
+function importDrawer() {
+  const KIND = { new: ['ok', '新增'], mod: ['warn', '修改'], same: ['', '未变'] };
+  const cnt = (k) => IMPORT.filter((x) => x.kind === k).length;
+  const diffHtml = (d) => `<div class='st-diff'>${d.map(([f, a, b]) => `<div><span class='hint'>${f}</span>${b === null ? `<span class='hint'>${icon('key', 'xs')}已变更，不显示原文</span>` : `<del class='mono'>${esc(a)}</del>${icon('chevronRight', 'xs')}<ins class='mono'>${esc(b)}</ins>`}</div>`).join('')}</div>`;
+  const api = SLC.drawer({
+    title: '从 FinalShell 导入', icon: 'download',
+    html: `<p class='hint'>已扫描本机 FinalShell 配置，发现 ${IMPORT.length} 台。勾选要写入的项；凭证变更只做标记，不显示原文。</p>`
+      + `<div class='row wrap st-imp-sum'><span class='chip ok'>新增 ${cnt('new')}</span><span class='chip warn'>修改 ${cnt('mod')}</span><span class='chip'>未变 ${cnt('same')}</span></div>`
+      + `<div class='st-imp-list'>${IMPORT.map((x, i) => `<div class='st-imp' data-kind='${x.kind}'><label class='check'><input type='checkbox' data-imp='${i}'${x.kind === 'same' ? ' disabled' : ' checked'}><b>${esc(x.name)}</b><span class='mono hint'>${esc(x.host)}</span></label><span class='chip ${KIND[x.kind][0]}'>${KIND[x.kind][1]}</span>${x.diff ? diffHtml(x.diff) : ''}</div>`).join('')}</div>`,
+    foot: `<label class='check'><input type='checkbox' data-imp-all checked>全选可导入项</label><span class='grow'></span><button class='btn ghost' data-close>取消</button><button class='btn primary' data-act='imp-go' data-role='imp-go'></button>`,
+    onAction: (act, a) => {
+      if (act !== 'imp-go') return;
+      const picked = Array.from(a.el.querySelectorAll('[data-imp]:checked')).map((c) => IMPORT[+c.dataset.imp]);
+      if (!picked.length) { toast('没有勾选任何项', 'warn'); return; }
+      a.close();
+      const nNew = picked.filter((x) => x.kind === 'new').length;
+      SLC.addTask({ kind: 'check', title: `FinalShell 导入 ${picked.length} 台`, session: '设置', progress: 0, rate: 25, doneSub: `新增 ${nNew} 台 · 更新 ${picked.length - nNew} 台`, running: true, href: 'settings.html#conn' });
+      toast(`正在导入 ${picked.length} 台，可在任务中心查看进度`, 'info');
+    },
+  });
+  const sync = () => {
+    const boxes = Array.from(api.el.querySelectorAll('[data-imp]:not(:disabled)'));
+    const n = boxes.filter((c) => c.checked).length;
+    const b = api.el.querySelector(`[data-role='imp-go']`);
+    b.textContent = `导入所选（${n}）`;
+    if (n) b.removeAttribute('aria-disabled'); else b.setAttribute('aria-disabled', 'true');
+    const all = api.el.querySelector('[data-imp-all]');
+    all.checked = n === boxes.length; all.indeterminate = n > 0 && n < boxes.length;
+  };
+  api.el.addEventListener('change', (e) => {
+    if (e.target.matches('[data-imp-all]')) api.el.querySelectorAll('[data-imp]:not(:disabled)').forEach((c) => { c.checked = e.target.checked; });
+    sync();
+  });
+  sync();
+}
+
+/* ── 网关 ── */
+async function restartGw() {
+  if (GW.state !== 'ok') return;
+  const run = SLC.tasks.filter((t) => t.running);
+  const next = saved.gwPort !== GW.port ? ` → 127.0.0.1:${saved.gwPort}` : '';
+  const ok = await SLC.confirm({
+    title: '重启本地网关？', danger: true, okText: '重启网关', target: `127.0.0.1:${GW.port}${next}`,
+    body: run.length ? `<p>正在运行的 ${run.length} 个后台任务会中断，需要重新发起：</p><ul class='st-ul'>${run.map((t) => `<li>${esc(t.title)}</li>`).join('')}</ul>` : '<p>当前没有运行中的后台任务。重启期间终端与实时日志会短暂断开。</p>',
+  });
+  if (!ok) return;
+  GW.state = 'restarting'; rerender('gateway');
+  toast('正在停止网关…', 'info', { duration: 900 });
+  setTimeout(() => toast(`正在启动网关 · 127.0.0.1:${saved.gwPort}`, 'info', { duration: 900 }), 800);
+  setTimeout(() => { GW.state = 'ok'; GW.port = saved.gwPort; rerender('gateway'); toast(`网关已重启 · 127.0.0.1:${GW.port}`, 'ok'); }, 1700);
+}
+function diagText() {
+  return [
+    `Server Log Console 0.3.337（${saved.channel === 'preview' ? '预览' : '稳定'}通道）`,
+    `网关：${GW.state === 'ok' ? '运行中' : '重启中'} · 127.0.0.1:${GW.port}`,
+    `平台：${navigator.platform || '未知'} · ${navigator.language}`,
+    `会话（${SLC.sessions.length}）：`,
+    ...SLC.sessions.map((s) => `  ${s.name} · ${s.state} · ${s.via}`),
+    `后台任务：运行中 ${SLC.tasks.filter((t) => t.running).length} / 共 ${SLC.tasks.length}`,
+    `设置：超时 ${saved.timeout}s · 会话保留 ${saved.holdMin}min · 心跳 ${saved.heartbeat}s · AI ${saved.aiProvider}/${saved.aiLevel} · 密钥${saved.aiKey ? '已配置' : '未配置'}`,
+  ].join('\n');
+}
+
+/* ── 更新 ── */
+function checkUpd() {
+  UPD.state = 'checking'; rerender('update');
+  setTimeout(() => { UPD.state = 'available'; rerender('update'); toast(`发现新版本 ${NEXT_VER}`, 'info'); }, 1400);
+}
+async function goUpd() {
+  const run = SLC.tasks.filter((t) => t.running).length;
+  const ok = await SLC.confirm({ title: `下载并重启到 ${NEXT_VER}？`, danger: run > 0, okText: '下载并重启', target: `0.3.337 → ${NEXT_VER}`, body: `<p>下载完成后应用会自动重启${run ? `，正在运行的 ${run} 个后台任务会中断` : ''}；重启后会恢复上次的会话。</p>` });
+  if (!ok) return;
+  UPD.state = 'downloading'; UPD.progress = 0; rerender('update');
+  const tm = setInterval(() => {
+    UPD.progress = Math.min(100, UPD.progress + 17);
+    const bar = $('#st-upd-bar'); const pct = $('#st-upd-pct');
+    if (bar) bar.style.width = UPD.progress + '%';
+    if (pct) pct.textContent = UPD.progress + '%';
+    if (UPD.progress >= 100) { clearInterval(tm); UPD.state = 'ready'; rerender('update'); toast(`${NEXT_VER} 已下载，正在重启…`, 'ok'); }
+  }, 350);
+}
+
+const { app } = SLC.mount({
+  mode: 'settings', title: '设置', ctxTitle: '设置分类', ctxIcon: 'settings',
+  ctx: `<div class='input-wrap'>${icon('search', 's')}<input id='st-q' placeholder='搜索设置项…' aria-label='搜索设置项'></div><nav class='st-nav' id='st-nav'></nav>`,
+  stage: `<div class='st-body'><div class='st-wrap' id='st-main'></div></div><div class='st-save' id='st-save' hidden>${icon('info', 's')}<span id='st-save-txt'></span><span class='grow'></span><button class='btn ghost s' data-act='st-discard'>放弃修改</button><button class='btn primary s' data-act='st-apply'>保存</button></div>`,
+  inspector: false,
+  palette: SECTIONS.map((s) => ({ icon: s.icon, title: `设置：${s.label}`, run: () => go(s.id) })),
+});
+
+app.addEventListener('click', async (e) => {
+  const b = e.target.closest(`[data-act^='st-']`);
+  if (b && b.getAttribute('aria-disabled') === 'true') { if (b.dataset.reason) toast(b.dataset.reason, 'warn'); return; }
+  if (b) {
+    const a = b.dataset.act;
+    const srv = () => SLC.sessions.find((s) => s.id === b.dataset.id);
+    if (a === 'st-nav') {
+      go(b.dataset.id);
+      /* 从搜索结果进入：定位并聚焦对应设置项，键盘可直接继续操作 */
+      const rk = b.dataset.rowK;
+      const row = rk && document.querySelector(`.st-row[data-row='${rk}']`);
+      if (row) { row.scrollIntoView({ block: 'center' }); const f = row.querySelector('button, input, select, textarea, [tabindex]'); if (f) f.focus({ preventScroll: true }); row.classList.add('st-flash'); }
+    }
+    else if (a === 'st-apply') apply();
+    else if (a === 'st-discard') { Object.assign(draft, saved); refresh(); toast('已放弃未保存的修改', 'info'); }
+    else if (a === 'st-srvAdd') addSrvDrawer();
+    else if (a === 'st-srvEdit') { const s = srv(); if (s) SLC.credDrawer(s); }
+    else if (a === 'st-srvTest') { const s = srv(); if (s) SLC.testConn(s); }
+    else if (a === 'st-import') importDrawer();
+    else if (a === 'st-reveal') {
+      const inp = b.parentElement.querySelector('input');
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      b.setAttribute('aria-pressed', String(show));
+      b.setAttribute('aria-label', show ? '隐藏密钥' : '显示密钥'); b.dataset.tip = show ? '隐藏密钥' : '显示密钥';
+    }
+    else if (a === 'st-cred') { if (await SLC.confirm({ title: '清除全部已保存凭证？', danger: true, target: '~/.server-log-console/credentials', okText: '清除', body: '<p>将删除本机保存的 3 条服务器凭证，之后需重新输入密码或私钥才能连接。AI 密钥不受影响。</p>' })) toast('已清除 3 条凭证', 'ok'); }
+    else if (a === 'st-reset') { if (await SLC.confirm({ title: '恢复全部默认设置？', danger: true, target: '连接 / 终端 / 日志 / AI / 安全 / 网关 / 更新', okText: '恢复默认', body: '<p>外观、服务器列表、凭证与 AI 密钥不受影响。恢复后点「保存」才会生效。</p>' })) { ALL.forEach((r) => { if (isVal(r) && !r.keep) draft[r.k] = r.d; }); refresh(); toast('已恢复默认，点“保存”后生效', 'info'); } }
+    else if (a === 'st-gwRestart') restartGw();
+    else if (a === 'st-gwDiag') SLC.copy(diagText(), '诊断信息已复制（不含密码和密钥）');
+    else if (a === 'st-updCheck') checkUpd();
+    else if (a === 'st-updGo') goUpd();
+    else if (a === 'st-updLater') { UPD.state = 'idle'; rerender('update'); toast('稍后可在「更新」里继续下载', 'info'); }
+  }
+  const sb = e.target.closest('[data-seg] > button[data-v]');
+  if (sb && sb.parentElement.dataset.k) setVal(sb.parentElement.dataset.k, sb.dataset.v);
+  else if (sb && sb.parentElement.dataset.pref) setPref(sb.parentElement.dataset.pref, sb.dataset.v);
+  const acc = e.target.closest('.st-sw[data-acc]');
+  if (acc) setPref('accent', acc.dataset.acc);
+});
+/* 开关只由壳层翻转一次，这里只取 switch-change 给出的最终值，避免双重翻转 */
+app.addEventListener('switch-change', (e) => { const k = e.target.dataset.k; if (k) setVal(k, !!e.detail.on); });
+app.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.matches('input[type=number][data-k]')) setVal(el.dataset.k, el.value === '' ? NaN : +el.value);
+  else if (el.matches('input[data-k]')) setVal(el.dataset.k, el.value);
+  else if (el.id === 'st-risk') {
+    const out = $('#st-risk-out');
+    const cmd = el.value.trim();
+    const hit = cmd ? SLC.riskOf(cmd) : null;
+    out.className = 'reason' + (cmd ? (hit ? ' err' : ' ok') : '');
+    out.innerHTML = !cmd ? '输入命令后实时显示检测结果' : hit ? `${icon('alert', 'xs')}需要二次确认 · ${esc(hit.reason)}` : `${icon('check', 'xs')}普通命令`;
+  }
+  else if (el.id === 'st-q') {
+    if (e.isComposing) return;
+    const q = el.value.trim();
+    if (!q) { refresh(); return; }
+    const hit = ALL.filter((r) => (r.label + subOf(r)).toLowerCase().includes(q.toLowerCase()));
+    /* 结果用 button，可 Tab 到达、Enter 打开；输入框不重建，组合输入期间也能安全刷新结果区 */
+    $('#st-main').innerHTML = `<h1>搜索“${esc(q)}” <span class='hint'>${hit.length} 项</span></h1>` + (hit.length ? `<section class='card st-hits' role='list'>${hit.map((r) => `<button class='list-item' role='listitem' data-act='st-nav' data-id='${r.sec}' data-row-k='${r.k}'><span class='grow'>${esc(r.label)}</span><span class='hint'>${SECTIONS.find((s) => s.id === r.sec).label}</span>${icon('chevronRight', 'xs')}</button>`).join('')}</section>` : `<div class='empty'><h2>没有匹配的设置项</h2><p>换个关键词试试，比如“超时”“字号”。</p></div>`);
+  }
+});
+app.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); const b = $(`[data-act='st-apply']`); if (!dirtyKeys().length) return; if (b.getAttribute('aria-disabled') === 'true') toast(b.dataset.reason, 'warn'); else apply(); } });
+window.addEventListener('beforeunload', (e) => { if (dirtyKeys().length) { e.preventDefault(); e.returnValue = ''; } });
+app.addEventListener('change', (e) => { if (e.target.matches('select[data-k]')) setVal(e.target.dataset.k, e.target.value); });
+/* 输入法上屏后补一次筛选（组合态的 input 已被忽略） */
+app.addEventListener('compositionend', (e) => { if (e.target.id === 'st-q') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
+/* 搜索框里按 ↓ 直接进入第一条结果 */
+app.addEventListener('keydown', (e) => { if (e.target.id === 'st-q' && e.key === 'ArrowDown' && !e.isComposing) { const f = $('#st-main .st-hits .list-item'); if (f) { e.preventDefault(); f.focus(); } } });
+app.addEventListener('keydown', (e) => {
+  const sw = e.target.closest && e.target.closest('.st-sw');
+  if (!sw || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+  e.preventDefault();
+  const all = Array.from(sw.parentElement.children);
+  const n = all[(all.indexOf(sw) + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1) + all.length) % all.length];
+  setPref('accent', n.dataset.acc); n.focus();
+});
+window.addEventListener('hashchange', () => { const id = secOf(location.hash.slice(1)); if (id && id !== cur) go(id); });
+document.addEventListener('slc:prefs', syncPrefs);
+document.addEventListener('slc:session', () => { const box = $('#st-srv'); if (box) box.innerHTML = srvHtml(); });
+refresh();
+</script>
+</body>
+</html>

@@ -1,0 +1,1862 @@
+<!doctype html>
+<html lang='zh-CN'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>工作台 · Server Log Console</title>
+<link rel='stylesheet' href='tokens.css'>
+<link rel='stylesheet' href='base.css'>
+<style>
+@layer features {
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: var(--fs-m); line-height: var(--lh-ui); }
+  .wb { height: 100vh; display: grid; grid-template-rows: var(--h-titlebar) minmax(0, 1fr) var(--h-statusbar); container: wb / inline-size; }
+  .wb-top { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); background: var(--surface); border-bottom: 1px solid var(--line); min-width: 0; }
+  .wb-brand { display: inline-flex; align-items: center; gap: var(--sp-2); font-weight: var(--fw-s); }
+  .wb-cur { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: 0 var(--sp-2); height: var(--h-ctl); border-radius: var(--r-m); }
+  .wb-cur:hover { background: var(--surface-2); }
+  .wb-cur .mono { color: var(--ink-3); font-size: var(--fs-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wb-k { flex: 0 1 300px; margin-left: auto; display: flex; align-items: center; gap: var(--sp-2); height: var(--h-ctl); padding: 0 6px 0 10px; border: 1px solid transparent; border-radius: var(--r-m); background: var(--surface-2); color: var(--ink-3); white-space: nowrap; overflow: hidden; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+  .wb-k:hover { background: var(--surface); border-color: var(--line-strong); }
+  .wb-k span { flex: 1; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+  .wb-body { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 0; }
+  .wb[data-side='off'] .wb-body { grid-template-columns: minmax(0, 1fr); }
+  .wb[data-side='off'] .side { display: none; }
+  .side { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: 1px solid var(--line); }
+  .side-sec { display: flex; flex-direction: column; min-height: 0; padding: var(--sp-2); }
+  .side-sec + .side-sec { border-top: 1px solid var(--line); flex: 1; }
+  .side-h { display: flex; align-items: center; gap: var(--sp-1); height: var(--h-ctl-s); padding: 0 var(--sp-1); font-size: var(--fs-xs); color: var(--ink-3); font-weight: var(--fw-s); }
+  .srv { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); min-height: var(--h-row); padding: 0 var(--sp-2); border-radius: var(--r-m); cursor: pointer; color: var(--ink-2); }
+  .srv:hover { background: var(--surface-2); }
+  .srv[aria-current='true'] { background: var(--accent-soft); color: var(--ink); }
+  .srv .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srv .st { font-size: var(--fs-xs); color: var(--ink-3); }
+  .srv .st.warn { color: var(--warn); } .srv .st.err { color: var(--err); }
+  .srv input { accent-color: var(--accent); margin: 0; }
+  .batch { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-m); background: var(--accent-soft); font-size: var(--fs-s); }
+  .tree { overflow: auto; flex: 1; font-size: var(--fs-s); }
+  .node { display: flex; align-items: center; gap: var(--sp-1); height: 26px; padding-right: var(--sp-2); border-radius: var(--r-s); cursor: pointer; color: var(--ink-2); white-space: nowrap; }
+  .node:hover { background: var(--surface-2); color: var(--ink); }
+  .node[aria-selected='true'] { background: var(--accent-soft); color: var(--ink); }
+  .node .meta { margin-left: auto; color: var(--ink-3); font-size: var(--fs-xs); }
+  .node .tw { width: 14px; display: inline-grid; place-items: center; color: var(--ink-4); }
+  .main { display: grid; grid-template-rows: var(--h-tabs) minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+  .wb-tabs { overflow-x: auto; }
+  .view { min-height: 0; display: flex; flex-direction: column; }
+  .log-bar { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); background: var(--surface); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .view { container: view / inline-size; }
+  .log-bar { flex-wrap: nowrap; }
+  .log-bar > * { flex: none; }
+  .log-bar .input-wrap { flex: 1 1 140px; min-width: 100px; }
+  .log-bar .seg > button { padding: 0 var(--sp-1); }
+  @container view (max-width: 720px) {
+    .log-bar .seg .num, .log-bar .fl-label { display: none; }
+  }
+  .log, .code { flex: 1; overflow: auto; background: var(--log-bg); font-family: var(--font-mono); font-size: var(--fs-mono); line-height: var(--lh-mono); }
+  .code { margin: 0; padding: var(--sp-3); }
+  .ln { display: grid; grid-template-columns: 10ch 92px 56px minmax(0, 1fr); gap: var(--sp-2); padding-right: var(--sp-3); }
+  .ln:hover { background: var(--surface-2); }
+  .ln.e { background: var(--log-row-err); } .ln.w { background: var(--log-row-warn); }
+  .ln .no { text-align: right; color: var(--ink-3); border-right: 1px solid var(--log-gutter); padding-right: var(--sp-2); user-select: none; }
+  .ln .tm { color: var(--ink-3); } .ln .msg { white-space: pre-wrap; word-break: break-all; }
+  .ln mark { background: var(--log-hit); color: inherit; border-radius: 2px; }
+  .ln[aria-selected='true'] { box-shadow: inset 2px 0 0 var(--accent); background: var(--accent-soft); }
+  .term { display: grid; grid-template-rows: var(--h-toolbar) minmax(0, 1fr) auto; height: 240px; background: var(--term-bg); color: var(--term-fg); border-top: 1px solid var(--term-line); }
+  .wb[data-term='off'] .term { display: none; }
+  /* 终端还没有输出时只占内容高度，不让一行提示撑出整块空白；有输出后恢复固定高度 */
+  .term:has(.term-out > .d:only-child) { height: auto; }
+  .term-h { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-3); border-bottom: 1px solid var(--term-line); font-size: var(--fs-s); }
+  .term-h .icon-btn { color: var(--term-dim); }
+  .term-h .icon-btn:hover { color: var(--term-fg); background: color-mix(in srgb, var(--term-fg) 10%, transparent); }
+  .term-out { overflow: auto; padding: var(--sp-2) var(--sp-3); font-family: var(--font-mono); font-size: var(--fs-mono); line-height: var(--lh-mono); white-space: pre-wrap; }
+  .term .p { color: var(--term-green); } .term .d { color: var(--term-dim); } .term .r { color: var(--term-red); } .term .y { color: var(--term-yellow); }
+  .term-in { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3) var(--sp-2); font-family: var(--font-mono); font-size: var(--fs-mono); }
+  .term-in input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--term-fg); font: inherit; }
+  .wb-status { display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-3); background: var(--surface); border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--ink-3); white-space: nowrap; overflow: hidden; }
+  .wb-status button { display: inline-flex; align-items: center; gap: var(--sp-2); height: 20px; padding: 0 var(--sp-1); border-radius: var(--r-s); color: inherit; }
+  .wb-status button:hover, .wb-status button[aria-pressed='true'] { background: var(--surface-2); color: var(--ink); }
+  .mt { display: inline-flex; align-items: center; gap: var(--sp-1); }
+  .meter { display: inline-block; width: 28px; height: 4px; border-radius: var(--r-full); background: var(--surface-3); overflow: hidden; }
+  .meter > i { display: block; height: 100%; background: var(--ok); }
+  .meter.warn > i { background: var(--warn); }
+  .pop { position: fixed; z-index: var(--z-menu); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); box-shadow: var(--shadow-pop); padding: var(--sp-3); width: 300px; display: grid; gap: var(--sp-2); }
+  .ov { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--scrim); display: grid; justify-items: center; align-items: start; padding-top: 12vh; }
+  .dlg { width: min(560px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); box-shadow: var(--shadow-pop); overflow: hidden; }
+  .dlg-h { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line); }
+  .dlg-h input { flex: 1; border: 0; outline: none; background: transparent; color: var(--ink); font-size: var(--fs-l); }
+  .pal { max-height: 52vh; overflow: auto; padding: var(--sp-1); }
+  .pal-g { padding: var(--sp-2) var(--sp-2) var(--sp-1); font-size: var(--fs-xs); color: var(--ink-3); }
+  .pal-i { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 34px; padding: 0 var(--sp-2); border-radius: var(--r-m); text-align: left; color: var(--ink-2); }
+  .pal-i .sub { margin-left: auto; color: var(--ink-3); font-size: var(--fs-xs); }
+  .pal-i[aria-selected='true'] { background: var(--accent-soft); color: var(--ink); }
+  .ai { padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); display: grid; gap: var(--sp-2); font-size: var(--fs-s); color: var(--ink-2); }
+  .ai .skeleton { height: 14px; }
+  .set { padding: var(--sp-4); display: grid; gap: var(--sp-4); }
+  .set .row { justify-content: space-between; }
+  .side .empty { padding: var(--sp-4); }
+  /* 「新增建议」角标：正式系统没有、原型新增的入口 */
+  [data-sug] { position: relative; }
+  [data-sug]::after { content: '新增建议'; position: absolute; top: -7px; right: -4px; z-index: 1; height: 14px; padding: 0 5px; border-radius: var(--r-full); background: color-mix(in srgb, var(--warn) 16%, var(--surface)); color: var(--warn); font-size: 9.5px; line-height: 14px; font-weight: var(--fw-m); pointer-events: none; white-space: nowrap; }
+  .batch[data-sug]::after { right: 6px; }
+  /* 更多条件行 */
+  /* 工具抽屉 */
+  @keyframes td-in { from { opacity: 0; transform: translateX(12px); } }
+  .rp-row input { accent-color: var(--accent); margin: 0; }
+  .rec-pop { width: 360px; gap: var(--sp-1); }
+  .rp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-2); padding: 6px var(--sp-2); border-radius: var(--r-m); }
+  .rp-row b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-m); }
+  .rp-pick { cursor: pointer; transition: background var(--dur-fast) var(--ease); }
+  .rp-pick:hover { background: var(--surface-2); }
+  .rp-row .rp-path { flex-basis: 100%; padding-left: 18px; font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wb-cnt { min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-full); background: var(--accent); color: var(--accent-ink); font-size: var(--fs-xs); line-height: 16px; text-align: center; }
+  .batch .grow { white-space: nowrap; }
+  /* 批量条：第一行“已选 N 台 + 关闭”，第二行两个按钮平分 */
+  .batch { flex-wrap: wrap; row-gap: 6px; }
+  .batch .grow { order: 0; flex: 1 0 calc(100% - var(--h-ctl-s) - var(--sp-2)); color: var(--ink-2); }
+  .batch [data-wb='batch-clear'] { order: 1; }
+  .batch .btn { order: 2; flex: 1 1 0; }
+  /* 级别筛选：独立圆角开关，开启时按级别着色 */
+  .log-bar .seg[aria-label='日志级别'] { background: transparent; padding: 0; gap: var(--sp-1); }
+  .log-bar .seg[aria-label='日志级别'] > button { --lvc: var(--ink-3); height: var(--h-ctl-s); padding: 0 10px; border-radius: var(--r-full); border: 1px solid var(--line); color: var(--ink-4); background: transparent; box-shadow: none; }
+  .log-bar .seg[aria-label='日志级别'] > button:hover { border-color: var(--line-strong); color: var(--ink-2); }
+  .log-bar .seg[aria-label='日志级别'] > button[data-lv='error'] { --lvc: var(--err); }
+  .log-bar .seg[aria-label='日志级别'] > button[data-lv='warn'] { --lvc: var(--warn); }
+  .log-bar .seg[aria-label='日志级别'] > button[data-lv='info'] { --lvc: var(--info); }
+  .log-bar .seg[aria-label='日志级别'] > button[data-lv='debug'] { --lvc: var(--debug); }
+  .log-bar .seg[aria-label='日志级别'] > button[aria-pressed='true'] { border-color: transparent; background: color-mix(in srgb, var(--lvc) 13%, transparent); color: var(--lvc); box-shadow: none; }
+  .log-bar .seg[aria-label='日志级别'] > button[aria-pressed='true']:hover { background: color-mix(in srgb, var(--lvc) 20%, transparent); }
+  .log-bar .seg[aria-label='日志级别'] > button .num { opacity: .7; font-weight: var(--fw-r); }
+  /* 日志行：只有 ERROR / WARN 着色，INFO / DEBUG 退为中性 */
+  .ln .lv-info { color: var(--ink-3); font-weight: var(--fw-m); }
+  .ln .lv-debug { color: var(--ink-4); font-weight: var(--fw-m); }
+  .ln .tm { color: var(--log-meta, var(--ink-3)); }
+  .ln.e { box-shadow: inset 2px 0 0 var(--err); } .ln.w { box-shadow: inset 2px 0 0 var(--warn); }
+  /* ── 质感：圆角、过渡、选中态 ── */
+  .wb-cur, .srv, .node, .pal-i, .wb-status button { transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+  .srv { border-radius: var(--r-m); }
+  .srv[aria-current='true'] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .srv[aria-current='true'] .nm { color: var(--ink); font-weight: var(--fw-m); }
+  .node { border-radius: var(--r-s); margin: 1px 0; }
+  .node[aria-selected='true'] { color: var(--accent); font-weight: var(--fw-m); }
+  .batch { margin-top: var(--sp-2); padding: 6px 6px 6px 10px; border-radius: var(--r-l); background: var(--surface-2); border: 1px solid var(--line); box-shadow: var(--shadow-1); }
+  .log-bar { gap: 6px; padding: 7px var(--sp-3); }
+  .log-bar .seg > button[aria-pressed='true'] .num { color: var(--ink-3); }
+  .btn[data-wb='rec'][aria-pressed='true'] .icon { animation: wb-rec 1.4s var(--ease) infinite; }
+  @keyframes wb-rec { 50% { opacity: .35; } }
+  .ln { transition: background var(--dur-fast) var(--ease); }
+  .pane { border-radius: 0; }
+  .pane-h { gap: 6px; }
+  .dlg { border-radius: var(--r-xl); }
+  .pop { border-radius: var(--r-l); }
+  /* ── 大日志：行菜单 / 切片条 / 检索任务 / 结果页签 / 文件概览 ── */
+  .ln .no { cursor: context-menu; position: relative; color: var(--log-meta, var(--ink-3)); }
+  .ln .no .icon { position: absolute; left: 2px; top: 50%; transform: translateY(-50%); color: var(--accent); }
+  .ln.bm .no { color: var(--accent); }
+  .ln:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  /* 跳转目标不符合当前过滤时照样显示，并明确标注 */
+  .ln.forced { background: var(--surface-2); }
+  .forced-tag { margin-left: var(--sp-2); padding: 0 6px; border-radius: var(--r-full); background: var(--surface-3); color: var(--ink-2); font-family: var(--font-sans); font-size: var(--fs-xs); white-space: nowrap; }
+  .ln.flash { animation: wb-flash 1.8s var(--ease); }
+  @keyframes wb-flash { 0%, 45% { background: color-mix(in srgb, var(--accent) 24%, transparent); } }
+  .log .skel { display: grid; gap: var(--sp-2); padding: var(--sp-3); }
+  .log .skel .skeleton { height: 12px; }
+  .slice-bar { display: grid; gap: 6px; padding: 6px var(--sp-3) 7px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: var(--fs-xs); color: var(--ink-3); }
+  .sl-track { position: relative; height: 14px; border-radius: var(--r-full); background: var(--surface-2); border: 1px solid var(--line); cursor: pointer; touch-action: none; overflow: hidden; }
+  .sl-track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sl-track[aria-disabled='true'] { cursor: default; }
+  .sl-track .tk { position: absolute; top: 2px; bottom: 2px; width: 2px; border-radius: 1px; background: var(--err); pointer-events: none; }
+  .sl-track .tk.h { top: auto; bottom: 1px; height: 5px; background: var(--accent); opacity: .9; }
+  .sl-win { position: absolute; top: 0; bottom: 0; min-width: 8px; border-radius: var(--r-full); background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); transition: left var(--dur-fast) var(--ease); pointer-events: none; }
+  .sl-win.cur { width: 3px; min-width: 3px; background: var(--accent); }
+  .sl-track[data-drag] .sl-win { transition: none; }
+  .sl-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; row-gap: 4px; }
+  .sl-row .seg > button { padding: 0 8px; font-size: var(--fs-xs); }
+  .sl-row .select { height: var(--h-ctl-s); width: auto; font-size: var(--fs-xs); }
+  .sl-meta { display: flex; gap: var(--sp-2); white-space: nowrap; }
+  .sl-meta .ok { color: var(--ok); }
+  .hn { display: inline-flex; align-items: center; gap: 2px; height: var(--h-ctl-s); padding: 0 2px 0 8px; border-radius: var(--r-full); background: var(--accent-soft); color: var(--ink-2); }
+  .hn .mono { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srch { display: flex; align-items: center; gap: var(--sp-2); padding: 6px var(--sp-3); background: var(--accent-soft); border-bottom: 1px solid var(--line); font-size: var(--fs-s); color: var(--ink-2); white-space: nowrap; }
+  .srch .lo { color: var(--accent); animation: wb-spin 1s linear infinite; }
+  @keyframes wb-spin { to { transform: rotate(360deg); } }
+  .srch .bar { flex: 0 1 200px; height: 6px; border-radius: var(--r-full); background: color-mix(in srgb, var(--accent) 16%, transparent); overflow: hidden; }
+  .srch .bar i { display: block; height: 100%; background: var(--accent); transition: width 100ms linear; }
+  .srch .hint { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .ovp { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-3); background: var(--surface); border-bottom: 1px solid var(--line); }
+  .ovp > div { min-width: 0; }
+  .ov-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); margin-bottom: 6px; font-size: var(--fs-xs); color: var(--ink-3); }
+  .ov-h b { color: var(--ink); font-size: var(--fs-s); font-weight: var(--fw-m); }
+  .ov-hist { display: flex; align-items: flex-end; gap: 2px; height: 64px; }
+  .ov-hist button { flex: 1; min-width: 0; padding: 0; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--err) 55%, transparent); transition: background var(--dur-fast) var(--ease); }
+  .ov-hist button.lo { background: color-mix(in srgb, var(--ink-4) 30%, transparent); }
+  .ov-hist button:hover, .ov-hist button:focus-visible { background: var(--err); }
+  .ov-hist button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .ov-ax { display: flex; justify-content: space-between; margin-top: 4px; font-size: var(--fs-xs); color: var(--log-meta, var(--ink-3)); }
+  .ov-top { display: grid; gap: 1px; }
+  .ov-top button, .fc-i { width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: 4px 6px; border-radius: var(--r-s); text-align: left; font-size: var(--fs-s); color: var(--ink-2); transition: background var(--dur-fast) var(--ease); }
+  .ov-top button:hover, .fc-i:hover { background: var(--surface-2); }
+  .ov-top .lv, .fc-i .lv { min-width: 4.5ch; font-size: var(--fs-xs); font-weight: var(--fw-m); }
+  .ov-top .m, .fc-i .m { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 结果页签 */
+  .log-bar > .res-sum { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-s); color: var(--ink-2); }
+  .res-src { color: var(--warn); font-weight: var(--fw-m); }
+  .ln.hitln { cursor: pointer; }
+  .ln.hitln:hover { background: var(--surface-2); }
+  .log.res .ln { grid-template-columns: 10ch 15ch 56px minmax(0, 1fr); }
+  .ctx-g { padding: 2px 0; border-bottom: 1px dashed var(--line-strong); }
+  /* 上下文行：不降整行透明度（对比度不够），用底色与命中行区分 */
+  .ln.ctxl { background: var(--log-ctx-bg, var(--surface-2)); }
+  .ln.ctxl .msg { color: var(--ink-2); }
+  .res-more { padding: var(--sp-3); text-align: center; color: var(--ink-3); font-size: var(--fs-s); line-height: 2; }
+  .res-more .btn { margin-left: var(--sp-2); }
+  /* 宽屏：结果列表右侧放命中预览 + 归并统计，不让右半屏空着 */
+  .res-wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+  .res-wrap > .log { min-height: 0; }
+  .res-side { display: none; }
+  @container view (min-width: 980px) {
+    .res-wrap { grid-template-columns: minmax(0, 1fr) minmax(380px, 40%); }
+    .res-side { display: flex; flex-direction: column; min-height: 0; overflow: auto; border-left: 1px solid var(--line); background: var(--surface); }
+  }
+  .pv-h { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line); font-size: var(--fs-s); }
+  .pv-h .lv { font-size: var(--fs-xs); font-weight: var(--fw-m); }
+  /* 预览占满右栏剩余高度，归并统计按内容高度排在下方，右栏不留大块空白 */
+  .pv-log { flex: 1 1 0; min-height: 180px; overflow: auto; border-bottom: 1px solid var(--line); }
+  .res-side > .fc { flex: none; }
+  .pv-log .ln { grid-template-columns: 10ch 8ch minmax(0, 1fr); }
+  .pv-log .lvc { display: none; }
+  .pv-log .msg { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .fc { display: grid; gap: 2px; padding: var(--sp-3); }
+  .fc + .fc { border-top: 1px solid var(--line); }
+  .fc-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); margin-bottom: 4px; font-size: var(--fs-xs); color: var(--ink-3); }
+  .fc-h b { color: var(--ink); font-size: var(--fs-s); font-weight: var(--fw-m); }
+  .fc-i[aria-pressed='true'] { background: var(--accent-soft); color: var(--ink); }
+  .fc-days { display: flex; align-items: stretch; gap: 4px; height: 92px; }
+  .fc-days button { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; padding: 0 0 2px; border-radius: var(--r-s); font-size: var(--fs-xs); color: var(--ink-3); }
+  .fc-days button i { display: block; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--accent) 45%, transparent); }
+  .fc-days button:hover i, .fc-days button[aria-pressed='true'] i { background: var(--accent); }
+  .fc-days button[aria-pressed='true'] { color: var(--ink); font-weight: var(--fw-m); }
+  .fc-days button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  @container view (max-width: 720px) {
+    .ovp { grid-template-columns: minmax(0, 1fr); }
+    .sl-meta .wide, .srch .hint { display: none; }
+    /* 窄屏工具栏换行：检索框独占一行，其余按钮换到下一行，不再溢出可视区 */
+    .log-bar { flex-wrap: wrap; row-gap: 6px; }
+    /* 检索框独占一行；结果摘要与「原文」按钮同一行，不让单个图标按钮占掉一整行 */
+    .log-bar .input-wrap { flex: 1 1 100%; }
+    .log-bar > .res-sum { flex: 1 1 0; }
+  }
+  /* ── 日志工具栏（对齐正式系统命令栏）：检索框 · 级别 · LIVE（唯一带字）· 图标动作组；按视图宽度分档，不溢出、不横向滚动 ── */
+  .log-bar.lb { flex-wrap: wrap; row-gap: 6px; }
+  /* 基准 0：换不换行只看最小宽度，不会因 flex-basis 多出 2px 就整组掉到第二行 */
+  .log-bar.lb > .lb-q { flex: 1 1 0; min-width: 200px; }
+  .lb .lb-hint { white-space: nowrap; }
+  .lb .lb-act { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
+  .lb .icon-btn { position: relative; }
+  .lb .icon-btn[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
+  .lb .icon-btn > .wb-cnt { position: absolute; top: -3px; right: -3px; min-width: 14px; height: 14px; padding: 0 3px; line-height: 14px; font-size: 10px; }
+  .lb .btn > .wb-cnt { margin-left: 2px; }
+  .lb-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: var(--r-full); background: var(--accent); box-shadow: 0 0 0 1.5px var(--surface); }
+  .lb .lvs { display: none; }
+  .lb .lb-lv > button .num { margin-left: 4px; }
+  @container view (max-width: 1140px) { .lb .lb-lv > button .num { display: none; } }
+  @container view (max-width: 760px) { .lb .lvn { display: none; } .lb .lvs { display: inline; } .log-bar .seg[aria-label='日志级别'] > button { padding: 0 9px; } }
+  @container view (max-width: 600px) { .log-bar.lb > .lb-q { flex-basis: 100%; } }
+  /* 结果页工具栏：再筛选框不会被挤到 100px */
+  .log-bar > .input-wrap:has(#rq) { flex: 1 1 200px; min-width: 180px; }
+  /* 切片条：宽屏一行，滑轨弹性占满；窄屏滑轨单独一行 */
+  .slice-bar { padding: 5px var(--sp-3); }
+  .sl-row > .sl-track { flex: 1 1 220px; min-width: 160px; }
+  @container view (max-width: 1100px) { .sl-meta .wide { display: none; } }
+  /* 窄屏切片条压成一行：只留 头/尾、翻片、滑轨和位置；25/50/75 直接点滑轨，切片大小进「更多」菜单 */
+  @container view (max-width: 900px) {
+    .sl-row { flex-wrap: nowrap; }
+    .sl-row [data-wb='sl-jump'][data-p='0.25'], .sl-row [data-wb='sl-jump'][data-p='0.5'], .sl-row [data-wb='sl-jump'][data-p='0.75'], .sl-row > .select, .sl-meta #sl-off, .hn .mono { display: none; }
+    .sl-row > .sl-track { min-width: 80px; }
+  }
+  /* ── 抽屉停靠（对齐正式系统 Drawer 推挤式）：主区扣掉 420px 后仍够宽就推挤让位，不遮挡日志；不够宽才覆盖 ── */
+  [data-dock='push'] .wb-body { padding-right: 420px; transition: padding-right var(--dur-fast) var(--ease); }
+  /* 放不下推挤时：面板停在底部，高度贴合内容，最多到「日志至少留 160px」为止；顶边可拖动调高矮，双击贴合内容 */
+  [data-dock='over'] .drawer { top: auto; left: 0; right: 0; bottom: var(--h-statusbar); width: auto; height: var(--dock-h, 320px); border: 0; border-top: 1px solid var(--line); border-radius: var(--r-l) var(--r-l) 0 0; box-shadow: var(--shadow-pop); animation: none; }
+  [data-dock='over'] .wb-body { padding-bottom: var(--dock-h, 320px); }
+  /* 底部面板打开时临时收起终端，把高度留给上方日志；关闭面板后终端原样恢复 */
+  [data-dock='over'] .term { display: none; }
+  .dock-grip { display: none; }
+  [data-dock='over'] .dock-grip { display: block; position: fixed; z-index: calc(var(--z-modal) + 1); left: 0; right: 0; bottom: calc(var(--h-statusbar) + var(--dock-h, 320px) - 6px); height: 12px; cursor: row-resize; touch-action: none; }
+  [data-dock='over'] .dock-grip::before { content: ''; display: block; width: 40px; height: 4px; margin: 4px auto; border-radius: var(--r-full); background: var(--line-strong); }
+  .dock-grip:hover::before, .dock-grip:focus-visible::before, .dock-grip[data-drag]::before { background: var(--accent); }
+  .dock-grip:focus-visible { outline: none; }
+  [data-dock='push'] .drawer { top: var(--h-titlebar); bottom: var(--h-statusbar); right: 0; width: 420px; border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: none; animation: none; }
+  .cd-body { gap: var(--sp-3); }
+  .cd-f { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--sp-2); }
+  .cd-l { flex: 0 0 4em; color: var(--ink-3); font-size: var(--fs-s); }
+  .cd-chips { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; min-width: 0; }
+  .cd-chips .btn[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
+  .cd-f .input { height: var(--h-ctl-s); }
+  .cd-n { width: 72px; }
+  .cd-w { flex: 1 1 200px; min-width: 0; }
+  .cd-t { flex: 1 1 110px; min-width: 0; }
+  .cd-note { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-m); background: var(--surface-2); color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.7; }
+  /* ── 高级检索条件条：就地展开在工具栏下方，不遮挡日志、不占侧边；高度随内容，宽屏一行、窄屏自动折行 ── */
+  .cond-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px var(--sp-3); background: var(--surface-2); border-bottom: 1px solid var(--line); font-size: var(--fs-s); }
+  .cs-g { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+  .cs-l { color: var(--ink-3); font-size: var(--fs-xs); white-space: nowrap; }
+  .cond-strip .seg > button { padding: 0 8px; font-size: var(--fs-xs); }
+  .cond-strip .input { height: var(--h-ctl-s); }
+  .cs-n { width: 58px; }
+  .cs-t { width: 118px; }
+  /* 排除框与操作按钮一组：要折行就一起折，排除框拉满第二行，不让三个按钮独占一行 */
+  .cs-tail { flex: 1 1 400px; min-width: 0; display: flex; align-items: center; gap: 6px 14px; }
+  .cs-ex { flex: 1 1 auto; min-width: 140px; }
+  .cs-ex .input { flex: 1; min-width: 0; }
+  .cs-end { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
+  /* 「新增建议」在级别组上改成角点，不再压住按钮；说明仍在悬停提示里 */
+  .lb .lb-lv[data-sug]::after { content: ''; top: -2px; right: -2px; width: 7px; height: 7px; padding: 0; background: var(--warn); box-shadow: 0 0 0 1.5px var(--surface); }
+  /* 900px 以下侧栏不侧滑、不覆盖：在主区上方就地展开，服务器与文件并排（太窄时上下叠），
+     高度随内容、上限 min(46vh, 380px)，各栏内部滚动；主区整体下移，任何内容都不被遮挡 */
+  @container wb (max-width: 900px) {
+    .wb-body, .wb[data-side='off'] .wb-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .wb-body > .side { grid-row: 1; } .wb-body > .main { grid-row: 2; }
+    .side { position: static; width: auto; max-height: min(46vh, 380px); display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1px; background: var(--line); border-right: 0; border-bottom: 1px solid var(--line); box-shadow: none; overflow: hidden; }
+    .side .side-sec { min-height: 0; max-height: inherit; overflow: auto; background: var(--surface); border: 0; }
+    .side .tree { overflow: visible; flex: none; }
+    .wb:not([data-side='open']) .side { display: none; }
+  }
+  /* ── 文件页签：CodeMirror 6 编辑器（工具条 / 编辑区 / 底栏） ── */
+  .fb { gap: 6px; }
+  .fb > .grow, .ed-foot > .grow { flex: 1 1 auto; min-width: 0; }
+  .fb-path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ed-dot { flex: none; width: 7px; height: 7px; border-radius: var(--r-full); background: var(--accent); }
+  .ed-dot[hidden] { display: none; }
+  .ed-chip { flex: none; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--surface-2); color: var(--ink-2); font-size: var(--fs-xs); line-height: 18px; white-space: nowrap; }
+  .ed-chip.warn { border-color: var(--warn-line); background: var(--warn-soft); color: var(--warn); }
+  .ed-box { flex: 1; min-height: 0; display: flex; overflow: hidden; background: var(--log-bg); }
+  .ed-host { flex: 1; min-width: 0; min-height: 0; }
+  .ed-host .cm-editor { height: 100%; }
+  .ed-foot { display: flex; align-items: center; gap: var(--sp-3); padding: 2px var(--sp-3); border-top: 1px solid var(--line); background: var(--surface); color: var(--ink-3); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; }
+  .ed-zoom { display: inline-flex; align-items: center; gap: 2px; }
+  .ed-fs { min-width: 40px; padding: 0 4px; border: 0; border-radius: var(--r-s); background: none; color: inherit; font: inherit; cursor: pointer; }
+  .ed-fs:hover, .ed-fs:focus-visible { background: var(--surface-2); color: var(--ink); }
+  /* 页签上的未保存圆点 */
+  .tab.dirty .label::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 5px; vertical-align: middle; border-radius: var(--r-full); background: var(--accent); }
+  @container view (max-width: 640px) { .fb .fb-t, .ed-foot .ed-note, .ed-foot .ed-lang { display: none; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 1ms; animation-duration: 1ms; } }
+  .side[data-drop='on'], .main[data-drop='on'] { outline: 2px dashed var(--accent); outline-offset: -4px; background: var(--accent-soft); }
+  .split { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); gap: 1px; background: var(--line); }
+  .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--log-bg); }
+  .pane-h { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-ctl); padding: 0 var(--sp-2) 0 var(--sp-3); background: var(--surface); border-bottom: 1px solid var(--line); font-size: var(--fs-s); }
+  .pane-h .mono { color: var(--ink-3); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pane .log { flex: 1; }
+  .pane .ln { grid-template-columns: auto auto minmax(0, 1fr); gap: var(--sp-2); padding-left: var(--sp-2); }
+  .pane .ln .no { display: none; }
+  .pane .ln .lv { min-width: 5ch; }
+  .pane .empty { flex: 1; }
+  @container view (max-width: 720px) { .split { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); } }
+  @container wb (max-width: 720px) {
+    .wb-body, .wb[data-side='off'] .wb-body { grid-template-columns: minmax(0, 1fr); }
+    .wb:not([data-side='open']) .side { display: none; }
+    .wb-cur .mono, .wb-k span, .wb-status .wide { display: none; }
+    .wb-k { flex: none; }
+    /* 窄屏：行号 + 一字级别标识（不只靠颜色）+ 正文；结果页同样适用 */
+    .ln, .log.res .ln { grid-template-columns: 9ch 1ch minmax(0, 1fr); gap: 6px; }
+    .ln .tm { display: none; }
+    .ln .lvc { width: 1ch; overflow: hidden; white-space: nowrap; }
+    .term { height: min(38vh, 320px); }
+  }
+}
+</style>
+</head>
+<body>
+<div class='wb' id='wb' data-side='on' data-term='off'></div>
+<script src='vendor/cm6.js'></script>
+<script src='shell.js'></script>
+<script>
+(() => {
+  const { icon, esc, toast, confirm, menu, drawer, riskOf, prefs, MOD } = SLC;
+  const $ = (q, r) => (r || document).querySelector(q);
+  const $$ = (q, r) => Array.from((r || document).querySelectorAll(q));
+  const NL = String.fromCharCode(10);
+  const root = $('#wb');
+  const S = SLC.sessions;
+  const ss = { get: (k, d) => { try { const v = localStorage.getItem('slc2:wb:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => localStorage.setItem('slc2:wb:' + k, JSON.stringify(v)) };
+
+  /* 状态：单页内全部上下文，不经 localStorage 跨页传递 */
+  const st = {
+    cur: S.find((s) => s.id === ss.get('cur', 's1')) ? ss.get('cur', 's1') : 's1',
+    sel: new Set(), tabs: [{ id: 'f:/app/logs/app.log', kind: 'log', path: '/app/logs/app.log' }], tab: 'f:/app/logs/app.log',
+    open: new Set(['/app', '/app/logs']), lv: new Set(['error', 'warn', 'info', 'debug']), q: '', follow: ss.get('follow', true), lineSel: null,
+    term: {}, hist: [], hi: -1, rec: null, split: null, recLast: null, moreCond: false, re: false, ctxN: 3, time: 'all', onlyHit: true, kmode: 'phrase', ex: '', preset: '常规', from: '', to: '',
+    ov: false, ime: false, ovI: null, search: null, cache: new Set(), bm: {}, hn: null, jump: null, loading: null,
+  };
+  S.forEach((s) => { st.term[s.id] = []; });
+  const cur = () => S.find((s) => s.id === st.cur);
+  const usable = (s) => s.state === 'ok' || s.state === 'warn';
+  const why = (s) => s.state === 'hold' ? `会话保留中（${s.hold}s），重连后可用` : s.state === 'err' ? '连接已断开' : s.state === 'connecting' ? '正在连接…' : '';
+  const dotOf = (s) => ({ ok: 'ok', warn: 'warn', hold: 'hold', err: 'err', connecting: 'info pulse' })[s.state] || '';
+  const stText = (s) => usable(s) ? `${s.latency}ms` : s.state === 'hold' ? `保留 ${s.hold}s` : s.state === 'connecting' ? '连接中' : '断开';
+
+  /* 演示数据 */
+  const TREE = { '/': ['app/', 'etc/', 'var/'], '/app': ['logs/', 'bin/', 'conf/', 'data/', 'config.yml', 'release.txt'], '/app/bin': ['start.sh'], '/app/conf': ['application.properties', 'logback.xml', 'feature-flags.json'], '/app/data': ['export.sql'], '/app/logs': ['app.log', 'error.log', 'access.log', 'archive/'], '/app/logs/archive': ['2026-10/'], '/etc': ['nginx/', 'hosts'], '/etc/nginx': ['nginx.conf'], '/var': ['log/'], '/var/log': ['syslog'] };
+  const SIZE = { 'app.log': '2.3 GB', 'error.log': '820 KB', 'access.log': '48 MB', 'syslog': '3.1 MB', 'config.yml': '2 KB', 'nginx.conf': '4 KB', 'hosts': '1 KB', 'release.txt': '1 KB', 'start.sh': '1 KB', 'application.properties': '2 KB', 'logback.xml': '2 KB', 'feature-flags.json': '1 KB', 'export.sql': '18 MB' };
+  const isDir = (n) => n.endsWith('/');
+  const bare = (n) => isDir(n) ? n.slice(0, -1) : n;
+  const join = (d, n) => (d === '/' ? '' : d) + '/' + bare(n);
+  const isLog = (p) => p.endsWith('.log') || p.endsWith('syslog');
+  const MSG = { error: ['数据库连接超时 pool=main wait=5012ms', 'NullPointerException at OrderService.submit(OrderService.java:212)', '写入 /app/logs 失败：No space left on device'], warn: ['慢查询 1832ms: SELECT * FROM orders WHERE uid=?', '磁盘使用率 91%（/dev/vda1）', '重试第 2 次：payment-gw 503'], info: ['GET /api/orders 200 32ms', 'POST /api/login 200 18ms', '定时任务 cleanup 完成，耗时 2.1s', '健康检查通过'], debug: ['cache hit key=user:1024', 'trace id=8f2a…c31 span=db'] };
+  function genLog(key) {
+    let seed = [...key].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 233280, 7); const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280; const out = [];
+    for (let i = 0; i < 160; i++) { const r = rnd(); const lv = r < .08 ? 'error' : r < .2 ? 'warn' : r < .85 ? 'info' : 'debug'; const m = MSG[lv]; const t = new Date(Date.UTC(2026, 10, 25, 6, 2, 0) + i * 3700); out.push({ no: i + 1, lv, tm: t.toISOString().slice(11, 23), msg: m[Math.floor(rnd() * m.length)] }); }
+    return out;
+  }
+  const logs = {};
+  const FILE = {
+    '/app/config.yml': `# 应用主配置 · prod-api-01
+server:
+  port: 8080
+  context-path: /api
+  tomcat:
+    max-threads: 200
+    accept-count: 100
+
+db:
+  url: jdbc:mysql://10.8.1.3:3306/app?useSSL=false&characterEncoding=utf8
+  username: app
+  password: \${DB_PASS}
+  pool:
+    max: 20
+    min-idle: 5
+    timeout-ms: 5000
+
+redis:
+  nodes:
+    - 10.8.1.11:6379
+    - 10.8.1.12:6379
+  database: 0
+
+log:
+  dir: /app/logs
+  level: info
+  rolling:
+    max-size: 256MB
+    keep-days: 7
+
+feature:
+  order-dedup: true
+  pay-retry: 3
+  new-checkout: false`,
+    '/etc/nginx/nginx.conf': `user  nginx;
+worker_processes  auto;
+error_log  /var/log/nginx/error.log warn;
+pid        /run/nginx.pid;
+
+events {
+    worker_connections  1024;
+}
+
+http {
+    include       mime.types;
+    default_type  application/octet-stream;
+    log_format  main  '$remote_addr - $remote_user [$time_local] "$request" '
+                      '$status $body_bytes_sent "$http_referer"';
+    access_log  /var/log/nginx/access.log  main;
+    sendfile           on;
+    keepalive_timeout  65;
+    gzip               on;
+
+    upstream api {
+        server 127.0.0.1:8080 max_fails=3 fail_timeout=10s;
+        server 127.0.0.1:8081 backup;
+    }
+
+    server {
+        listen       80;
+        server_name  api.example.com;
+
+        location / {
+            proxy_pass http://api;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_read_timeout 60s;
+        }
+
+        location /static/ {
+            root    /app/www;
+            expires 7d;
+        }
+    }
+}`,
+    '/etc/hosts': `# /etc/hosts
+127.0.0.1   localhost
+::1         localhost ip6-localhost
+10.8.1.3    db-internal
+10.8.1.11   redis-01
+10.8.1.12   redis-02`,
+    '/app/release.txt': 'v2.14.3  2026-11-24  修复订单重复提交',
+    '/app/bin/start.sh': `#!/usr/bin/env bash
+# 启动脚本：后台启动应用，PID 写入 run/app.pid
+set -euo pipefail
+
+APP_HOME=/app
+JAVA_OPTS="-Xms2g -Xmx2g -XX:+UseG1GC"
+PID_FILE="$APP_HOME/run/app.pid"
+
+if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+  echo "已在运行：$(cat "$PID_FILE")"
+  exit 0
+fi
+
+for f in "$APP_HOME"/conf/*.properties; do
+  echo "加载配置 $f"
+done
+
+nohup java $JAVA_OPTS -jar "$APP_HOME/app.jar" \\
+  --spring.config.location="$APP_HOME/conf/" > "$APP_HOME/logs/app.log" 2>&1 &
+echo $! > "$PID_FILE"
+echo "已启动 PID=$(cat "$PID_FILE")"`,
+    '/app/conf/application.properties': `# Spring Boot 配置
+spring.application.name=order-service
+spring.profiles.active=prod
+server.port=8080
+server.servlet.context-path=/api
+
+# 数据源
+spring.datasource.url=jdbc:mysql://10.8.1.3:3306/app
+spring.datasource.username=app
+spring.datasource.password=\${DB_PASS}
+spring.datasource.hikari.maximum-pool-size=20
+spring.datasource.hikari.connection-timeout=5000
+
+# 日志
+logging.level.root=info
+logging.level.com.example.order=debug
+logging.file.path=/app/logs
+management.endpoints.web.exposure.include=health,info
+feature.order-dedup.enabled=true`,
+    '/app/conf/logback.xml': `<?xml version="1.0" encoding="UTF-8"?>
+<configuration scan="true" scanPeriod="60 seconds">
+  <property name="LOG_DIR" value="/app/logs"/>
+  <!-- 按天滚动，单文件最大 256MB，保留 7 天 -->
+  <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>\${LOG_DIR}/app.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+      <fileNamePattern>\${LOG_DIR}/archive/app.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+      <maxFileSize>256MB</maxFileSize>
+      <maxHistory>7</maxHistory>
+    </rollingPolicy>
+    <encoder>
+      <pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n</pattern>
+    </encoder>
+  </appender>
+  <logger name="com.example.order" level="DEBUG"/>
+  <root level="INFO">
+    <appender-ref ref="FILE"/>
+  </root>
+</configuration>`,
+    '/app/conf/feature-flags.json': `{
+  "version": 14,
+  "updatedAt": "2026-11-24T10:12:00+08:00",
+  "flags": {
+    "order-dedup": { "enabled": true, "rollout": 100 },
+    "pay-retry": { "enabled": true, "maxRetry": 3, "backoffMs": [200, 800, 2000] },
+    "new-checkout": { "enabled": false, "rollout": 0, "whitelist": ["10.8.2.0/24"] }
+  },
+  "owners": ["order-team", "sre"],
+  "note": null
+}`,
+    '/app/data/export.sql': `-- 大文件只读：仅加载了最后 1 MB（共 18 MB）
+INSERT INTO orders (id, uid, amount, status, created_at) VALUES (982311, 10023, 129.00, 'PAID', '2026-11-24 09:12:03');
+INSERT INTO orders (id, uid, amount, status, created_at) VALUES (982312, 10871, 56.50, 'PAID', '2026-11-24 09:12:05');
+INSERT INTO orders (id, uid, amount, status, created_at) VALUES (982313, 10023, 129.00, 'DUPLICATE', '2026-11-24 09:12:05');
+INSERT INTO orders (id, uid, amount, status, created_at) VALUES (982314, 11902, 18.00, 'CANCELLED', '2026-11-24 09:12:09');
+INSERT INTO orders (id, uid, amount, status, created_at) VALUES (982315, 12004, 342.80, 'PAID', '2026-11-24 09:12:11');
+
+-- 索引
+CREATE INDEX idx_orders_uid_created ON orders (uid, created_at);
+CREATE UNIQUE INDEX uk_orders_dedup ON orders (uid, amount, created_at);
+
+SELECT status, COUNT(*) AS n, SUM(amount) AS total
+FROM orders
+WHERE created_at >= '2026-11-24'
+GROUP BY status
+ORDER BY n DESC;`,
+  };
+
+  /* 骨架：标题栏 / 侧栏（服务器 + 文件树）/ 主区（页签 + 视图 + 底部终端）/ 状态栏 */
+  root.innerHTML = `
+    <header class='wb-top'>
+      <span class='wb-brand'>${icon('logo')}<span>SLC</span></span>
+      <button class='icon-btn' data-wb='side' aria-label='收起或展开侧栏（服务器与文件）' title='侧栏（${MOD}B）'>${icon('panelLeft')}</button>
+      <button class='wb-cur' data-wb='cur-menu' aria-label='当前服务器'></button>
+      <button class='wb-k' data-wb='palette' aria-label='搜索与命令'>${icon('search', 's')}<span>搜索文件、服务器、命令，或问 AI</span><kbd class='kbd'>${MOD}K</kbd></button>
+      <button class='icon-btn' data-wb='theme' aria-label='切换深浅色'></button>
+      <button class='icon-btn' data-wb='settings' aria-label='设置' title='设置（${MOD},）'>${icon('settings')}</button>
+    </header>
+    <div class='wb-body'>
+      <aside class='side'>
+        <section class='side-sec'><div class='side-h'><span class='grow'>服务器</span><button class='icon-btn s' data-wb='add-srv' aria-label='新建服务器'>${icon('plus', 's')}</button></div><div id='srv'></div><div id='batch'></div></section>
+        <section class='side-sec'><div class='side-h'><span class='grow'>文件</span><button class='icon-btn s' data-wb='upload' aria-label='上传文件到当前目录' title='上传到当前目录'>${icon('upload', 's')}</button><button class='icon-btn s' data-wb='refresh-tree' aria-label='刷新文件列表'>${icon('refresh', 's')}</button></div><div class='tree' id='tree' role='tree'></div><input type='file' id='wb-pick' multiple hidden aria-label='选择要上传的文件'></section>
+      </aside>
+      <main class='main'>
+        <div class='tabs wb-tabs' role='tablist' id='tabs'></div>
+        <div class='view' id='view'></div>
+        <section class='term' aria-label='终端'>
+          <div class='term-h'>${icon('terminal', 's')}<span id='term-title' class='mono grow'></span><button class='icon-btn s' data-wb='term-clear' aria-label='清屏'>${icon('trash', 's')}</button><button class='icon-btn s' data-wb='term' aria-label='收起终端'>${icon('chevronDown', 's')}</button></div>
+          <div class='term-out' id='term-out'></div>
+          <div class='term-in'><span class='p' id='term-ps'></span><input id='term-in' aria-label='输入命令' autocomplete='off' spellcheck='false'></div>
+        </section>
+      </main>
+    </div>
+    <footer class='wb-status' id='status'></footer>`;
+
+  /* 服务器列表：常驻左侧，勾选即多节点批量 */
+  function renderSrv() {
+    $('#srv').innerHTML = S.map((s) => `<div class='srv' data-wb='pick' data-id='${s.id}' aria-current='${s.id === st.cur}' title='${esc(s.user + '@' + s.host + ' · ' + s.via)}'><input type='checkbox' data-wb='chk' data-id='${s.id}' aria-label='选中 ${esc(s.name)} 用于批量操作' ${st.sel.has(s.id) ? 'checked' : ''}><span class='dot ${dotOf(s)}'></span><span class='nm'>${esc(s.name)}</span><span class='st num ${s.state === 'warn' ? 'warn' : s.state === 'err' ? 'err' : ''}'>${stText(s)}</span></div>`).join('');
+    const n = st.sel.size;
+    $('#batch').innerHTML = n ? `<div class='batch' data-sug title='新增建议：侧栏快捷入口；批量命令在「多节点」页执行'><span class='grow'>已选 <b class='num'>${n}</b> 台</span><button class='btn s' data-wb='split-open' ${n < 2 ? `aria-disabled='true' data-reason='多窗格实时至少选 2 台'` : ''} title='用选中的服务器开多窗格实时'>${icon('grid', 'xs')}多窗格实时</button><button class='btn s' data-wb='tools-batch' title='到「多节点 · 批量命令」，并预选这几台'>${icon('terminal', 'xs')}批量命令</button><button class='icon-btn s' data-wb='batch-clear' aria-label='取消选择'>${icon('x', 'xs')}</button></div>` : '';
+    const s = cur();
+    $('.wb-cur').innerHTML = `<span class='dot ${dotOf(s)}'></span><b>${esc(s.name)}</b><span class='mono'>${esc(s.user)}@${esc(s.host)}</span>${icon('chevronDown', 'xs')}`;
+  }
+  /* 每秒只改状态文字与圆点，不重建可聚焦的复选框（否则会夺走键盘焦点） */
+  function tickSrv() {
+    S.forEach((s) => {
+      const row = $(`#srv .srv[data-id='${s.id}']`); if (!row) return;
+      const n = row.querySelector('.st'); if (n) { const tx = stText(s); if (n.textContent !== tx) n.textContent = tx; n.classList.toggle('warn', s.state === 'warn'); n.classList.toggle('err', s.state === 'err'); }
+      const d = row.querySelector('.dot'); if (d) d.className = 'dot ' + dotOf(s);
+    });
+  }
+  function pick(id) {
+    if (id === st.cur) return;
+    st.cur = id; ss.set('cur', id); st.lineSel = null;
+    Object.keys(logs).forEach((k) => { delete logs[k]; });
+    renderAll();
+    const s = cur(); if (!usable(s)) toast(`${s.name}：${why(s)}`, 'warn', { action: { label: '重连', run: () => reconnect(s) } });
+  }
+  function reconnect(s) {
+    s.state = 'connecting'; renderAll();
+    setTimeout(() => { s.state = s.id === 's2' ? 'warn' : 'ok'; s.latency = s.id === 's2' ? 386 : 41; s.hold = 0; renderAll(); toast(`${s.name} 已重连`, 'ok'); }, 1200);
+  }
+
+  /* 文件树：点文件在主区页签打开，日志文件直接进日志视图 */
+  function renderTree() {
+    const fa = document.activeElement; const fp = fa && fa.closest && fa.closest('#tree .node') ? fa.dataset.p : null;
+    const s = cur();
+    if (!usable(s)) { $('#tree').innerHTML = `<div class='empty'><p>${esc(why(s))}</p>${s.state !== 'connecting' ? `<button class='btn s primary' data-wb='reconnect'>${icon('refresh', 'xs')}重连</button>` : ''}</div>`; return; }
+    const rows = [];
+    const walk = (dir, depth) => (TREE[dir] || []).forEach((n) => {
+      const p = join(dir, n); const d = isDir(n); const o = st.open.has(p);
+      rows.push(`<div class='node' role='treeitem' tabindex='-1' data-wb='${d ? 'dir' : 'file'}' data-p='${esc(p)}' style='padding-left:${depth * 12 + 4}px' aria-selected='${st.tab === 'f:' + p}' ${d ? `aria-expanded='${o}'` : ''}><span class='tw'>${d ? icon(o ? 'chevronDown' : 'chevronRight', 'xs') : ''}</span>${icon(d ? 'folder' : 'fileText', 'xs')}<span>${esc(bare(n))}</span>${SIZE[n] ? `<span class='meta num'>${SIZE[n]}</span>` : ''}</div>`);
+      if (d && o) walk(p, depth + 1);
+    });
+    walk('/', 0);
+    $('#tree').innerHTML = rows.join('');
+    /* 树只占一个 Tab 停靠点：选中项（或第一项）可聚焦，其余用方向键 */
+    const ns = [...$$('#tree .node')]; const on = (fp && ns.find((n) => n.dataset.p === fp)) || ns.find((n) => n.getAttribute('aria-selected') === 'true') || ns[0];
+    if (on) { on.tabIndex = 0; if (fp) on.focus({ preventScroll: true }); }
+  }
+
+  /* ── 文件页签：CodeMirror 6 编辑器，扩展、语言、浅/深高亮对齐正式系统 CodeEditor.tsx / FilePreviewDialog.tsx
+     直接在页签里编辑；未保存圆点、⌘S 保存回写、查找替换、跳到行、折叠、换行、字号、重新读取、大文件只读（最后 1MB） ── */
+  const ED_MB = 1024 * 1024; const ED_FS_MIN = 10; const ED_FS_MAX = 24;
+  let edFsV = null; let edWrapV = null;
+  const edFs = () => { if (edFsV == null) edFsV = Math.max(ED_FS_MIN, Math.min(ED_FS_MAX, +ss.get('edFs', 12) || 12)); return edFsV; };
+  const edWrapOn = () => { if (edWrapV == null) edWrapV = String(ss.get('edWrap', '1')) !== '0'; return edWrapV; };
+  const fileBytes = (p) => { const m = String(SIZE[p.split('/').pop()] || '').match(/([\d.]+)\s*(B|KB|MB|GB)/); return m ? +m[1] * { B: 1, KB: 1024, MB: ED_MB, GB: 1024 * ED_MB }[m[2]] : 0; };
+  const edDirty = (t) => !!(t && t.ed && !t.ro && t.ed.getValue() !== t.orig);
+  function edUi(t) {
+    const d = edDirty(t);
+    const tab = [...document.querySelectorAll('#tabs .tab')].find((x) => x.dataset.id === t.id); if (tab) tab.classList.toggle('dirty', d);
+    if (curTab() !== t) return;
+    const s = $(`#view [data-wb='ed-save']`); if (s && !s.dataset.busy) s.disabled = !d;
+    const dot = $('#view .ed-dot'); if (dot) dot.hidden = !d;
+  }
+  function edPos(t) {
+    if (curTab() !== t || !t.cur) return; const n = $('#ed-pos'); if (!n) return; const c = t.cur;
+    n.textContent = `行 ${c.line}，列 ${c.col}${c.sel ? ` · 已选 ${c.sel}` : ''} · 共 ${c.lines} 行`;
+  }
+  function ensureEd(t) {
+    if (t.ed || !window.SLCEditor) return t.ed || null;
+    t.orig = FILE[t.path] != null ? FILE[t.path] : '';
+    t.ro = fileBytes(t.path) > ED_MB; t.eol = /\r\n/.test(t.orig) ? 'CRLF' : 'LF';
+    t.host = document.createElement('div'); t.host.className = 'ed-host';
+    t.ed = SLCEditor.create({ parent: t.host, doc: t.orig, fileName: t.path, readOnly: t.ro, fontSize: edFs(), wrap: edWrapOn(), ariaLabel: '文件内容 ' + t.path,
+      onChange: () => edUi(t), onCursor: (c) => { t.cur = c; edPos(t); }, onSave: () => saveFile(t) });
+    return t.ed;
+  }
+  function renderFileTab(v, t) {
+    const old = t.ed ? { f: t.ed.view.hasFocus, y: t.ed.view.scrollDOM.scrollTop, x: t.ed.view.scrollDOM.scrollLeft } : null;
+    const ed = ensureEd(t);
+    if (!ed) { v.innerHTML = `<div class='log-bar'><span class='mono grow'>${esc(t.path)}</span><span class='hint'>编辑器未加载（缺 vendor/cm6.js）</span></div><pre class='code'>${esc(FILE[t.path] || '')}</pre>`; return; }
+    const name = t.path.split('/').pop(); const d = edDirty(t); const fs = edFs();
+    v.innerHTML = `<div class='log-bar fb'>
+        <span class='fb-path mono' title='${esc(cur().name)}:${esc(t.path)}'>${esc(t.path)}</span><i class='ed-dot' title='有未保存的修改' aria-label='有未保存的修改'${d ? '' : ' hidden'}></i>
+        <span class='ed-chip' title='语法高亮'>${esc(ed.lang)}</span>${t.ro ? `<span class='ed-chip warn' title='大文件只读，仅加载最后 1MB'>只读 · ${esc(SIZE[name] || '')}</span>` : ''}
+        <span class='grow'></span>
+        ${t.ro ? '' : `<button class='btn s primary' data-wb='ed-save'${d ? '' : ' disabled'} title='保存回写远程（${MOD}S）'>${icon('check', 'xs')}<span class='fb-t'>保存</span></button>`}
+        <button class='icon-btn s' data-wb='ed-find' title='在文件中查找${t.ro ? '' : ' / 替换'}（${MOD}F）' aria-label='在文件中查找'>${icon('search', 's')}</button>
+        <button class='icon-btn s' data-wb='ed-wrap' aria-pressed='${edWrapOn()}' title='自动换行' aria-label='自动换行'>${icon('wrap', 's')}</button>
+        <button class='icon-btn s' data-wb='ed-reload' title='从服务器重新读取' aria-label='重新读取'>${icon('refresh', 's')}</button>
+        <button class='icon-btn s' data-wb='ed-more' title='更多：跳到行、折叠、复制、下载' aria-label='更多'>${icon('more', 's')}</button>
+      </div><div class='ed-box'></div>
+      <div class='ed-foot'><span class='ed-note'>${t.ro ? '只读 · 大文件仅加载最后 1MB' : `${MOD}S 保存回写远程`}</span><span class='grow'></span><span id='ed-pos' class='num' aria-live='off'></span><span class='ed-lang'>${esc(ed.lang)}</span><span>UTF-8 · ${t.eol}</span>
+        <span class='ed-zoom' role='group' aria-label='编辑器字号'><button class='icon-btn s' data-wb='ed-zoom' data-d='-1' aria-label='缩小字号' title='缩小（${MOD}-）'${fs <= ED_FS_MIN ? ' disabled' : ''}>${icon('minus', 'xs')}</button><button class='ed-fs num' data-wb='ed-zoom' data-d='0' title='复位为 12px（${MOD}0）'>${fs}px</button><button class='icon-btn s' data-wb='ed-zoom' data-d='1' aria-label='放大字号' title='放大（${MOD}+）'${fs >= ED_FS_MAX ? ' disabled' : ''}>${icon('plus', 'xs')}</button></span></div>`;
+    v.querySelector('.ed-box').append(t.host);
+    ed.view.requestMeasure();
+    if (old) { ed.view.scrollDOM.scrollTop = old.y; ed.view.scrollDOM.scrollLeft = old.x; if (old.f) ed.focus(); }
+    edPos(t);
+  }
+  async function saveFile(t) {
+    if (!t || !t.ed || t.ro) return;
+    if (!edDirty(t)) { toast('没有需要保存的修改', 'info'); return; }
+    if (!usable(cur())) { toast(why(cur()), 'warn'); return; }
+    const val = t.ed.getValue(); const b = $(`#view [data-wb='ed-save']`); if (b) { b.disabled = true; b.dataset.busy = '1'; }
+    await new Promise((r) => setTimeout(r, 300));
+    FILE[t.path] = val; t.orig = val; if (b) delete b.dataset.busy; edUi(t);
+    toast(`已保存到 ${cur().name}:${t.path}`, 'ok');
+  }
+  async function reloadFile(t) {
+    if (!t || !t.ed) return;
+    if (edDirty(t) && !(await SLC.confirm({ title: `放弃修改并重新读取 ${t.path.split('/').pop()}？`, danger: true, okText: '放弃修改并重新读取', body: '<p>未保存的修改会丢失。</p>' }))) return;
+    t.orig = FILE[t.path] != null ? FILE[t.path] : ''; t.ed.setValue(t.orig); edUi(t); toast('已从服务器重新读取', 'ok');
+  }
+  function edZoom(dir) {
+    edFsV = dir === 0 ? 12 : Math.max(ED_FS_MIN, Math.min(ED_FS_MAX, edFs() + dir)); ss.set('edFs', edFsV);
+    st.tabs.forEach((x) => { if (x.ed) x.ed.setFontSize(edFsV); });
+    const b = $('#view .ed-fs'); if (b) b.textContent = edFsV + 'px';
+    const mi = $(`#view [data-wb='ed-zoom'][data-d='-1']`); if (mi) mi.disabled = edFsV <= ED_FS_MIN;
+    const pl = $(`#view [data-wb='ed-zoom'][data-d='1']`); if (pl) pl.disabled = edFsV >= ED_FS_MAX;
+  }
+  function edWrapToggle() {
+    edWrapV = !edWrapOn(); ss.set('edWrap', edWrapV ? '1' : '0');
+    st.tabs.forEach((x) => { if (x.ed) x.ed.setWrap(edWrapV); });
+    const b = $(`#view [data-wb='ed-wrap']`); if (b) b.setAttribute('aria-pressed', String(edWrapV));
+  }
+
+  /* 页签 */
+  function openFile(p) {
+    const id = 'f:' + p;
+    if (!st.tabs.find((t) => t.id === id)) st.tabs.push({ id, kind: isLog(p) ? 'log' : 'file', path: p });
+    st.tab = id; st.lineSel = null; renderTabs(); renderView(); renderTree();
+  }
+  function focusTab(id) { st.tab = id; st.lineSel = null; renderTabs(); renderView(); renderTree(); }
+  async function closeTab(id) {
+    const t = st.tabs.find((x) => x.id === id);
+    if (t && edDirty(t) && !(await SLC.confirm({ title: `关闭 ${t.path.split('/').pop()}？`, danger: true, okText: '放弃修改并关闭', body: `<p>有未保存的修改，关闭后会丢失。可以先按 ${MOD}S 保存。</p>` }))) return;
+    if (t && t.ed) { t.ed.destroy(); t.ed = null; t.host = null; }
+    closeTab0(id);
+  }
+  function closeTab0(id) {
+    const i = st.tabs.findIndex((t) => t.id === id); if (i < 0) return;
+    st.tabs.splice(i, 1);
+    if (st.tab === id) st.tab = (st.tabs[i] || st.tabs[i - 1] || {}).id || null;
+    renderTabs(); renderView(); renderTree();
+  }
+  function renderTabs() {
+    $('#tabs').innerHTML = st.tabs.map((t) => `<div class='tab${edDirty(t) ? ' dirty' : ''}' role='tab' data-wb='tab' data-id='${esc(t.id)}' aria-selected='${t.id === st.tab}' tabindex='${t.id === st.tab ? 0 : -1}' title='${esc(tabTitle(t))}'>${icon(t.kind === 'log' ? 'list' : t.kind === 'result' ? 'search' : 'fileText', 'xs')}<span class='label mono'>${esc(t.label || t.path.split('/').pop())}</span><button class='close' data-wb='tab-x' data-id='${esc(t.id)}' aria-label='关闭页签'>${icon('x', 'xs')}</button></div>`).join('') + `<button class='tab-add' data-wb='palette' aria-label='打开文件'>${icon('plus', 's')}</button>`;
+  }
+
+  /* 主区视图：日志 / 文件 同一处打开、同一处检索 */
+  function hl(txt) {
+    if (!st.q) return esc(txt);
+    if (st.re) { let re; try { re = new RegExp(st.q, 'gi'); } catch (e) { return esc(txt); } let out = ''; let i = 0; for (const m of txt.matchAll(re)) { if (!m[0]) break; out += esc(txt.slice(i, m.index)) + '<mark>' + esc(m[0]) + '</mark>'; i = m.index + m[0].length; } return out + esc(txt.slice(i)); }
+    const low = txt.toLowerCase(); const q = st.q.toLowerCase(); let out = ''; let i = 0; let j;
+    while ((j = low.indexOf(q, i)) >= 0) { out += esc(txt.slice(i, j)) + '<mark>' + esc(txt.slice(j, j + q.length)) + '</mark>'; i = j + q.length; }
+    return out + esc(txt.slice(i));
+  }
+  const hit = (msg) => { if (!st.q) return true; if (st.re) { try { return new RegExp(st.q, 'i').test(msg); } catch (e) { return false; } } return msg.toLowerCase().includes(st.q.toLowerCase()); };
+  const curTab = () => st.tabs.find((x) => x.id === st.tab);
+  const curLog = () => { const t = curTab(); return t ? logs[t.path] : null; };
+  /* 多台并排：同一路径、同一检索条件，每台一栏 */
+  const splitPath = () => { const t = curTab(); return t && t.kind === 'log' ? t.path : '/app/logs/app.log'; };
+  function renderSplit(v) {
+    const path = splitPath(); const ql = st.q.toLowerCase();
+    const panes = st.split.map((id) => {
+      const s = S.find((x) => x.id === id);
+      const head = `<div class='pane-h'><span class='dot ${dotOf(s)}'></span><b>${esc(s.name)}</b><span class='mono grow'>${esc(s.host)}</span>${st.split.length > 2 ? `<button class='icon-btn s' data-wb='split-x' data-id='${s.id}' aria-label='移除该窗格'>${icon('x', 'xs')}</button>` : ''}</div>`;
+      if (!usable(s)) return `<div class='pane'>${head}<div class='empty'><p>${esc(why(s))}</p>${s.state !== 'connecting' ? `<button class='btn s primary' data-wb='split-reconnect' data-id='${s.id}'>${icon('refresh', 'xs')}重连</button>` : ''}</div></div>`;
+      const key = 'split:' + s.id + path; const rows = logs[key] || (logs[key] = genLog(path + s.id));
+      const vis = rows.filter((r) => st.lv.has(r.lv) && hit(r.msg));
+      return `<div class='pane'>${head}<div class='log' data-pane='${s.id}'>${vis.length ? vis.map((r) => `<div class='ln ${r.lv === 'error' ? 'e' : r.lv === 'warn' ? 'w' : ''}'><span class='no num'>${r.no}</span><span class='tm num' title='${r.tm}'>${r.tm.slice(0, 8)}</span><span class='lv lv-${r.lv}'>${r.lv.toUpperCase()}</span><span class='msg'>${hl(r.msg)}</span></div>`).join('') : `<div class='empty'><p>没有匹配的行</p></div>`}</div></div>`;
+    }).join('');
+    v.innerHTML = `<div class='log-bar'>
+        <label class='input-wrap'>${icon('search', 's')}<input id='lq' placeholder='在 ${st.split.length} 台的 ${esc(path.split('/').pop())} 中检索' value='${esc(st.q)}' aria-label='检索日志'></label>
+        <div class='seg' role='group' aria-label='日志级别' data-sug title='新增建议：正式系统用「异常/告警高亮」开关，这里改为按级别筛选'>${['error', 'warn', 'info', 'debug'].map((lv) => `<button data-wb='lv' data-lv='${lv}' aria-pressed='${st.lv.has(lv)}'><span class='lv-${lv}'>${lv.toUpperCase()}</span></button>`).join('')}</div>
+        <button class='btn s' data-wb='follow' aria-pressed='${st.follow}' title='${st.follow ? '断开实时追踪' : '开启实时追踪 (tail -F)'}' aria-label='${st.follow ? '断开实时追踪' : '开启实时追踪 (tail -F)'}'>${icon(st.follow ? 'radio' : 'play', 'xs')}<span class='fl-label'>LIVE</span></button>
+        <button class='btn s' data-wb='multi-live' aria-pressed='true' title='多窗格实时（视墙）' aria-label='多窗格实时（视墙）'>${icon('grid', 'xs')}<span class='fl-label'>多窗格实时</span><span class='wb-cnt num'>${st.split.length}</span></button>
+        <button class='btn s ${st.rec ? 'danger' : ''}' data-wb='rec' aria-pressed='${!!st.rec}' title='录制（批量：已打开的会话）' aria-label='录制（批量：已打开的会话）'>${icon(st.rec ? 'square' : 'record', 'xs')}<span class='fl-label'>${st.rec ? '录制中 <span class="num">' + recTime() + '</span>' : '录制'}</span>${st.rec ? `<span class='wb-cnt num'>${st.rec.targets.length}</span>` : ''}</button>
+        <button class='btn s' data-wb='split-close'>${icon('square', 'xs')}停止全部</button>
+      </div><div class='split' style='--n:${st.split.length}'>${panes}</div>`;
+    if (st.follow && !st.q) $$('.split .log').forEach((l) => { l.scrollTop = l.scrollHeight; });
+  }
+  /* 重绘主区时保住键盘焦点与滚动位置：按 id 或 data-* 找回同一个控件，输入框连光标一起还原 */
+  const focusKey = (el, v) => {
+    if (!el || el === document.body || !v.contains(el)) return null;
+    if (el.id) return '#' + el.id;
+    const d = el.dataset || {}; if (!d.wb) return null;
+    let q = `[data-wb='${d.wb}']`; ['v', 'lv', 'p', 'd', 'k', 'no', 'q', 'id'].forEach((k) => { if (d[k] != null) q += `[data-${k}='${CSS.escape(d[k])}']`; });
+    return q;
+  };
+  function renderView() {
+    const v = $('#view'); const a = document.activeElement; const k = focusKey(a, v);
+    const pos = a && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
+    const ol = $('#log'); const sk = ol ? ol.dataset.sk : null; const top = ol ? ol.scrollTop : 0;
+    renderView0(v);
+    const nl = $('#log');
+    if (nl && sk && nl.dataset.sk === sk && !v._scrolled) nl.scrollTop = top;
+    const sel = nl && nl.classList.contains('res') ? nl.querySelector(`[aria-selected='true']`) : null; if (sel) sel.scrollIntoView({ block: 'nearest' });
+    if (document.documentElement.dataset.dock === 'over') fitDock();
+    if (!k) return;
+    const now = document.activeElement; if (now && now !== document.body && v.contains(now)) return;
+    const n = v.querySelector(k); if (!n) return;
+    n.focus({ preventScroll: true });
+    if (pos && typeof n.setSelectionRange === 'function') { try { n.setSelectionRange(pos[0], pos[1]); } catch (e) { /* 部分输入类型不支持选区 */ } }
+  }
+  function renderView0(v) {
+    const s = cur(); const t = curTab(); v._scrolled = false;
+    if (st.split) { renderSplit(v); return; }
+    if (!t) { v.innerHTML = `<div class='empty'><div class='glyph'>${icon('fileText')}</div><h2>没有打开的文件</h2><p>在左侧文件树里点一个日志文件，或按 <span class='kbd'>${MOD}K</span> 搜索。</p></div>`; return; }
+    /* 结果页签是检索完成时的快照，来源服务器不可用时也能查看 */
+    if (t.kind === 'result') { renderResult(v, t); return; }
+    if (!usable(s)) { v.innerHTML = `<div class='empty'><div class='glyph'>${icon('plug')}</div><h2>${esc(s.name)} 暂不可用</h2><p>${esc(why(s))}</p>${s.state !== 'connecting' ? `<button class='btn primary' data-wb='reconnect'>${icon('refresh', 's')}重连</button>` : ''}</div>`; return; }
+    if (t.kind === 'file') { renderFileTab(v, t); return; }
+    if (t.kind === 'file-old') { v.innerHTML = `<div class='log-bar'><span class='mono grow'>${esc(t.path)}</span><button class='btn s' data-wb='copy-path'>${icon('copy', 'xs')}复制路径</button><button class='btn s' data-wb='edit'>${icon('pencil', 'xs')}编辑</button></div><pre class='code'>${esc(FILE[t.path] || '（演示文件，无内容）')}</pre>`; return; }
+    ensureSlice(t);
+    const rows = logs[t.path]; const bm = bmOf(t.path);
+    const mk = st.hn && st.hn.path === t.path && st.hn.sid === st.cur ? st.hn : null;
+    /* 跳转目标即使不符合当前级别或本片过滤，也照样显示并标注，不会“跳了却看不到” */
+    const tgt = st.jump && st.jump.path === t.path ? st.jump.no : mk ? mk.no : null;
+    const pass = (r) => st.lv.has(r.lv) && hit(r.msg);
+    const vis = rows.filter((r) => pass(r) || r.no === tgt);
+    const cnt = (lv) => rows.filter((r) => r.lv === lv).length;
+    const tabNo = (vis.find((r) => r.no === st.lineSel) || vis[0] || {}).no;
+    const body = st.loading === t.id
+      ? `<div class='skel'>${[70, 92, 54, 80, 66, 88, 48, 76].map((w) => `<div class='skeleton' style='width:${w}%'></div>`).join('')}</div>`
+      : vis.length ? vis.map((r) => { const ok = pass(r); return `<div class='ln ${lnCls(r.lv)}${bm.has(r.no) ? ' bm' : ''}${ok ? '' : ' forced'}' data-wb='line' data-no='${r.no}' tabindex='${r.no === tabNo ? 0 : -1}' aria-selected='${st.lineSel === r.no}'><span class='no num' title='点行号、右键或按回车：更多操作；双击行加书签'>${bm.has(r.no) ? icon('bookmark', 'xs') : ''}${r.no}</span><span class='tm num' title='${r.day} ${r.tm}'>${r.tm}</span><span class='lvc lv lv-${r.lv}'>${r.lv.toUpperCase()}</span><span class='msg'>${mk && mk.no === r.no ? hq(r.msg, mk.q, mk.re) : hl(r.msg)}${ok ? '' : `<span class='forced-tag'>不符合当前过滤</span>`}</span></div>`; }).join('')
+      : `<div class='empty'><p>本切片没有匹配的行</p><div class='row'><button class='btn s' data-wb='q-clear'>清除条件</button>${st.q ? `<button class='btn s primary' data-wb='q-full'>${icon('search', 'xs')}检索全文件</button>` : ''}</div></div>`;
+    const cd = condDirty();
+    v.innerHTML = `<div class='log-bar lb'>
+        <label class='input-wrap lb-q'>${icon('search', 's')}<input id='lq' placeholder='过滤本片，回车搜全文件' title='输入即过滤当前切片；回车按当前条件在全部 ${fmtB(FSZ(t.path))} 中检索' value='${esc(st.q)}' aria-label='检索日志'>${st.q ? `<span class='hint num lb-hint'>本片 ${vis.length} 条</span>` : ''}</label>
+        <div class='seg lb-lv' role='group' aria-label='日志级别' data-sug title='新增建议：正式系统用「异常/告警高亮」开关，这里改为按级别筛选'>${['error', 'warn', 'info', 'debug'].map((lv) => `<button data-wb='lv' data-lv='${lv}' aria-pressed='${st.lv.has(lv)}' aria-label='${lv.toUpperCase()}，本片 ${cnt(lv)} 条' title='${lv.toUpperCase()} · 本片 ${cnt(lv)} 条'><span class='lv-${lv} lvn'>${lv.toUpperCase()}</span><span class='lv-${lv} lvs' aria-hidden='true'>${lv[0].toUpperCase()}</span><span class='num'>${cnt(lv)}</span></button>`).join('')}</div>
+        <div class='lb-act'>
+          <button class='btn s' data-wb='follow' aria-pressed='${st.follow}' title='${st.follow ? '断开实时追踪' : '开启实时追踪 (tail -F)'}' aria-label='${st.follow ? '断开实时追踪' : '开启实时追踪 (tail -F)'}'>${icon(st.follow ? 'radio' : 'play', 'xs')}<span>LIVE</span></button>
+          <button class='icon-btn s' data-wb='multi-live' aria-pressed='${!!st.split}' title='多窗格实时（视墙）' aria-label='多窗格实时'>${icon('grid', 's')}${st.split ? `<span class='wb-cnt num'>${st.split.length}</span>` : ''}</button>
+          ${st.rec ? `<button class='btn s danger' data-wb='rec' aria-pressed='true' title='录制中：点开查看或停止' aria-label='录制中'>${icon('square', 'xs')}<span class='num'>${recTime()}</span><span class='wb-cnt num'>${st.rec.targets.length}</span></button>` : `<button class='icon-btn s' data-wb='rec' aria-pressed='false' title='录制（批量：已打开的会话）' aria-label='录制'>${icon('record', 's')}</button>`}
+          <button class='icon-btn s' data-wb='more-cond' aria-pressed='${!!st.condOpen}' aria-expanded='${!!st.condOpen}' title='高级检索条件${cd ? '：' + esc(condText(curCond())) : ''}' aria-label='高级检索条件${cd ? '（已修改）' : ''}'>${icon('filter', 's')}${cd ? `<i class='lb-dot'></i>` : ''}</button>
+          <button class='icon-btn s' data-wb='ov' aria-pressed='${st.ov}' title='文件概览：ERROR 分布与高频异常' aria-label='文件概览'>${icon('activity', 's')}</button>
+          <button class='icon-btn s' data-wb='log-more' title='更多：下载、复制路径、AI 总结' aria-label='更多'>${icon('more', 's')}</button>
+        </div>
+      </div>${condStrip()}${searchStrip(t)}${st.ov ? ovHtml(t) : ''}${sliceBar(t)}
+      <div class='log' id='log' role='log' data-sk='${esc(t.id + '#' + keyOf(t, t.off))}' aria-label='日志内容：方向键逐行，回车打开行菜单'>${body}</div>`;
+    const l = $('#log');
+    if (st.jump && st.jump.path === t.path && st.loading !== t.id) {
+      const n = l.querySelector(`.ln[data-no='${st.jump.no}']`);
+      if (n) { n.classList.add('flash'); n.scrollIntoView({ block: 'center' }); n.tabIndex = 0; n.focus({ preventScroll: true }); v._scrolled = true; } else toast(`第 ${st.jump.no} 行不在当前切片`, 'warn');
+      st.jump = null;
+    } else if (st.follow && !st.q && atEnd(t)) { l.scrollTop = l.scrollHeight; v._scrolled = true; }
+    if (!t.pf) prefetch(t);
+  }
+
+  /* 底部终端：随时展开收起，跟随当前服务器，不离开日志上下文 */
+  const ps = () => `${cur().user}@${cur().name}:~$`;
+  function termToggle(force) {
+    const on = force != null ? force : root.dataset.term === 'off';
+    root.dataset.term = on ? 'on' : 'off'; ss.set('term', on);
+    if (on) { renderTerm(); setTimeout(() => $('#term-in').focus(), 0); }
+    renderStatus();
+  }
+  function renderTerm() {
+    const s = cur(); $('#term-title').textContent = `${s.user}@${s.host}`; $('#term-ps').textContent = ps();
+    const inp = $('#term-in'); inp.disabled = !usable(s); inp.placeholder = usable(s) ? '' : why(s);
+    const out = $('#term-out'); const lines = st.term[s.id];
+    out.innerHTML = lines.length ? lines.join(NL) : `<span class='d'>已连接 ${esc(s.host)} · ${esc(s.via)}。输入命令，或在日志行上点“在终端查”。</span>`;
+    out.scrollTop = out.scrollHeight;
+  }
+  const FAKE = { 'df -h': `Filesystem  Size  Used Avail Use% Mounted on
+/dev/vda1    50G   46G  4.2G  91% /`, 'free -m': `       total  used  free
+Mem:    7821  6120   512`, 'uptime': ' 14:30:02 up 41 days,  load average: 1.82, 1.64, 1.40', 'du -sh /app/logs/*': `12M  /app/logs/app.log
+48M  /app/logs/access.log
+31G  /app/logs/archive` };
+  async function runCmd(cmd, sids) {
+    cmd = (cmd || '').trim(); if (!cmd) return;
+    const risk = riskOf(cmd);
+    if (risk && !(await confirm({ title: '执行高风险命令？', danger: true, body: risk.reason, target: cmd, okText: '仍然执行' }))) { toast('已取消', 'info'); return; }
+    st.hist.unshift(cmd); st.hi = -1;
+    const ids = sids || [st.cur];
+    ids.forEach((id) => {
+      const s = S.find((x) => x.id === id);
+      if (!usable(s)) { st.term[st.cur].push(`<span class='r'>✗ ${esc(s.name)}：${esc(why(s))}</span>`); return; }
+      const head = sids ? `<span class='y'>[${esc(s.name)}]</span> ` : '';
+      let res = FAKE[cmd] || (cmd === 'whoami' ? s.user : '');
+      if (!res && (cmd.startsWith('grep') || cmd.startsWith('tail'))) res = (curLog() || genLog(id)).filter((r) => r.lv === 'error').slice(-3).map((r) => `${r.no}:${r.tm} ERROR ${r.msg}`).join(NL);
+      st.term[st.cur].push(`${head}<span class='p'>${esc(s.user + '@' + s.name + ':~$')}</span> ${esc(cmd)}`, esc(res || (risk ? '完成' : `（演示）${cmd.split(' ')[0]}: 已执行`)));
+    });
+    if (sids) toast(`已在 ${sids.length} 台服务器上执行`, 'ok');
+    renderTerm();
+  }
+
+  /* 状态栏：连接 · 迷你监控 · 后台任务 · 终端开关 */
+  const METRIC = { s1: { cpu: 34, mem: 78, disk: 91 }, s2: { cpu: 12, mem: 40, disk: 55 }, s3: { cpu: 21, mem: 63, disk: 70 } };
+  function renderStatus() {
+    const s = cur(); const m = METRIC[s.id] || { cpu: 0, mem: 0, disk: 0 }; const run = SLC.tasks.filter((t) => t.running).length;
+    const meter = (k, v) => `<span class='mt'>${k}<span class='meter ${v >= 85 ? 'warn' : ''}'><i style='width:${v}%'></i></span><span class='num'>${v}%</span></span>`;
+    $('#status').innerHTML = `<span class='mt'><span class='dot ${dotOf(s)}'></span><span class='mono'>${esc(s.name)}</span><span class='wide'>${esc(s.via)}</span></span>
+      ${usable(s) ? `<button data-wb='metrics' aria-label='资源详情'>${meter('CPU', m.cpu)}${meter('内存', m.mem)}<span class='wide'>${meter('磁盘', m.disk)}</span></button>` : `<span>${esc(why(s))}</span>`}
+      <span class='grow'></span>
+      <button data-wb='tasks'>${icon(run ? 'loader' : 'check', 'xs')}后台任务 <span class='num'>${run}</span></button>
+      <button data-wb='term' aria-pressed='${root.dataset.term === 'on'}'>${icon('terminal', 'xs')}终端 <span class='kbd'>${MOD}J</span></button>`;
+  }
+  function pop(anchor, html) {
+    $$('.pop').forEach((p) => p.remove());
+    const r = anchor.getBoundingClientRect(); const p = document.createElement('div'); p.className = 'pop'; p.innerHTML = html; document.body.append(p);
+    p.style.left = Math.max(8, Math.min(r.left, innerWidth - p.offsetWidth - 8)) + 'px'; { const up = r.top - p.offsetHeight - 6; p.style.top = (up >= 8 ? up : r.bottom + 6) + 'px'; }
+    setTimeout(() => document.addEventListener('click', function off(e) { if (!p.contains(e.target)) { p.remove(); document.removeEventListener('click', off); } }), 0);
+    return p;
+  }
+
+  /* ⌘K：文件 / 服务器 / 命令 / AI 只留一个入口 */
+  function palette(initial) {
+    closeOverlays();
+    const files = []; (function walk(d) { (TREE[d] || []).forEach((n) => { const p = join(d, n); if (isDir(n)) walk(p); else files.push(p); }); })('/');
+    const ov = document.createElement('div'); ov.className = 'ov'; ov.dataset.ov = 'palette';
+    ov.innerHTML = `<div class='dlg' role='dialog' aria-label='搜索与命令'><div class='dlg-h'>${icon('search')}<input id='pq' placeholder='搜索文件、服务器、命令；以 ? 开头问 AI' value='${esc(initial || '')}' aria-label='搜索'><span class='kbd'>Esc</span></div><div class='pal' id='pal'></div><div id='pai'></div></div>`;
+    document.body.append(ov);
+    let items = []; let sel = 0;
+    const ACT = [
+      { g: '命令', ic: 'terminal', t: '打开或收起终端', sub: MOD + 'J', run: () => termToggle() },
+      { g: '命令', ic: 'panelLeft', t: '收起或展开侧栏', sub: MOD + 'B', run: () => sideToggle() },
+      { g: '命令', ic: 'settings', t: '设置', sub: MOD + ',', run: () => settings() },
+      { g: '命令', ic: 'moon', t: '切换深浅色', run: () => toggleTheme() },
+      { g: '命令', ic: 'refresh', t: '重连当前服务器', run: () => reconnect(cur()) },
+    ];
+    const draw = () => {
+      const q = $('#pq').value.trim();
+      if (q.startsWith('?') || q.startsWith('？')) items = [{ g: 'AI', ic: 'sparkles', t: `问 AI：${q.slice(1).trim() || '分析当前日志'}`, run: () => ask(q.slice(1).trim()) }];
+      else {
+        const m = (x) => !q || x.toLowerCase().includes(q.toLowerCase());
+        items = [...files.filter(m).map((p) => ({ g: '文件', ic: isLog(p) ? 'list' : 'fileText', t: p, sub: cur().name, run: () => openFile(p) })),
+          ...S.filter((s) => m(s.name + ' ' + s.host)).map((s) => ({ g: '服务器', ic: 'server', t: s.name, sub: s.host, run: () => pick(s.id) })),
+          ...ACT.filter((a) => m(a.t)),
+          ...(q ? [{ g: 'AI', ic: 'sparkles', t: `问 AI：${q}`, run: () => ask(q) }, { g: '终端', ic: 'terminal', t: `在终端执行：${q}`, sub: cur().name, run: () => { termToggle(true); runCmd(q); } }] : [])];
+      }
+      sel = Math.min(sel, Math.max(0, items.length - 1)); let g = '';
+      $('#pal').innerHTML = items.map((it, i) => { const head = it.g !== g ? `<div class='pal-g'>${esc(it.g)}</div>` : ''; g = it.g; return `${head}<button class='pal-i' data-i='${i}' aria-selected='${i === sel}'>${icon(it.ic, 's')}<span class='${it.g === '文件' ? 'mono' : ''}'>${esc(it.t)}</span>${it.sub ? `<span class='sub mono'>${esc(it.sub)}</span>` : ''}</button>`; }).join('') || `<div class='empty'><p>没有结果</p></div>`;
+    };
+    const go = (i) => { const it = items[i]; if (!it) return; if (it.g !== 'AI') ov.remove(); it.run(); };
+    $('#pq').addEventListener('input', () => { sel = 0; $('#pai').innerHTML = ''; $('#pai').className = ''; draw(); });
+    $('#pq').addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = Math.max(1, items.length); sel = (sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; draw(); const b = $(`.pal-i[aria-selected='true']`); if (b) b.scrollIntoView({ block: 'nearest' }); }
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(sel); }
+    });
+    ov.addEventListener('click', (e) => {
+      if (e.target === ov) { ov.remove(); return; }
+      const b = e.target.closest('.pal-i'); if (b) go(+b.dataset.i);
+      const c = e.target.closest('[data-cmd]'); if (c) { ov.remove(); termToggle(true); runCmd(c.dataset.cmd); }
+    });
+    draw(); $('#pq').focus();
+  }
+  function ask(q) {
+    if (!$(`[data-ov='palette']`)) palette('?' + q);
+    const box = $('#pai'); box.className = 'ai'; box.innerHTML = `<div class='skeleton' style='width:60%'></div><div class='skeleton' style='width:85%'></div>`;
+    const cmdBtn = (c, danger) => `<button class='btn s ${danger ? 'danger' : ''}' data-cmd='${esc(c)}'>${icon('terminal', 'xs')}<span class='mono'>${esc(c)}</span></button>`;
+    setTimeout(() => { if (!box.isConnected) return; box.innerHTML = `<div>${icon('sparkles', 'xs')} <b>${esc(q || '分析当前日志')}</b></div><div>${esc(cur().name)} 最近的错误集中在<b>磁盘写满</b>和<b>数据库连接超时</b>，<span class='mono'>/dev/vda1</span> 使用率 <span class='num'>91%</span>。建议先确认大文件，再清理旧归档：</div><div class='row wrap'>${cmdBtn('df -h')}${cmdBtn('du -sh /app/logs/*')}${cmdBtn('rm -rf /app/logs/archive/2026-10', true)}</div>`; }, 700);
+  }
+
+  /* 设置改为弹窗，不跳页 */
+  function settings() {
+    closeOverlays();
+    const ov = document.createElement('div'); ov.className = 'ov'; ov.dataset.ov = 'settings';
+    const seg = (k, opts, d) => `<div class='seg' data-pref='${k}'>${opts.map((o) => `<button data-v='${o[0]}' aria-pressed='${prefs.get(k, d) === o[0]}'>${o[1]}</button>`).join('')}</div>`;
+    ov.innerHTML = `<div class='dlg' role='dialog' aria-label='设置'><div class='dlg-h'>${icon('settings')}<b class='grow'>设置</b><button class='icon-btn s' data-x aria-label='关闭'>${icon('x', 's')}</button></div><div class='set'>
+      <div class='row'><span>外观</span>${seg('theme', [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']], 'system')}</div>
+      <div class='row'><span>密度</span>${seg('density', [['compact', '紧凑'], ['comfortable', '舒适']], 'compact')}</div>
+      <div class='row'><span>打开日志时默认开启实时追踪（LIVE）</span><button class='switch' role='switch' data-set='follow' aria-checked='${ss.get('follow', true)}' aria-label='默认开启实时追踪'></button></div>
+      <div class='notice info'>${icon('shield', 's')}<span>凭证加密保存在本机 <span class='mono'>~/.server-log-console/</span></span></div></div></div>`;
+    document.body.append(ov);
+    ov.addEventListener('switch-change', (e) => { if (e.target.dataset.set === 'follow') ss.set('follow', !!(e.detail && e.detail.on)); });
+    ov.addEventListener('click', (e) => {
+      if (e.target === ov || e.target.closest('[data-x]')) { ov.remove(); return; }
+      const b = e.target.closest('[data-pref] > button');
+      if (b) { const g = b.parentElement; prefs.set(g.dataset.pref, b.dataset.v); $$('button', g).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); syncTheme(); }
+    });
+  }
+  const closeOverlays = () => $$('.ov, .pop').forEach((o) => o.remove());
+  const syncTheme = () => { $(`[data-wb='theme']`).innerHTML = icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon'); };
+  function toggleTheme() { prefs.set('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); syncTheme(); }
+  function sideToggle() {
+    if (root.offsetWidth <= 900) { root.dataset.side = root.dataset.side === 'open' ? 'auto' : 'open'; return; }
+    const on = root.dataset.side === 'off'; st.sideLent = false; root.dataset.side = on ? 'on' : 'off'; ss.set('side', on);
+  }
+  const closeSideIfOverlay = () => { if (root.dataset.side === 'open') root.dataset.side = 'auto'; };
+
+  /* 点击 */
+  root.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-wb]'); if (!el) return;
+    const a = el.dataset.wb; const s = cur();
+    const line = () => (curLog() || []).find((r) => r.no === +el.dataset.no);
+    switch (a) {
+      case 'chk': e.stopPropagation(); if (el.checked) st.sel.add(el.dataset.id); else st.sel.delete(el.dataset.id); renderSrv(); break;
+      case 'pick': pick(el.dataset.id); closeSideIfOverlay(); break;
+      case 'batch-clear': st.sel.clear(); renderSrv(); break;
+      case 'add-srv': toast('新建服务器：沿用启动台的表单，演示中略', 'info'); break;
+      case 'cur-menu': menu(el, [{ header: true, label: `${s.user}@${s.host}:${s.port}` }, { icon: 'copy', label: '复制地址', run: () => SLC.copy(`${s.user}@${s.host}`, '地址') }, { icon: 'refresh', label: '重连', run: () => reconnect(s) }, { icon: 'key', label: '编辑凭证', run: () => SLC.credDrawer(s) }, '-', ...S.filter((x) => x.id !== s.id).map((x) => ({ icon: 'server', label: `切换到 ${x.name}`, run: () => pick(x.id) }))]); break;
+      case 'reconnect': reconnect(s); break;
+      case 'refresh-tree': renderTree(); toast('文件列表已刷新', 'ok'); break;
+      case 'dir': { const p = el.dataset.p; if (st.open.has(p)) st.open.delete(p); else st.open.add(p); renderTree(); break; }
+      case 'file': openFile(el.dataset.p); closeSideIfOverlay(); break;
+      case 'tab': if (!e.target.closest('.close')) focusTab(el.dataset.id); break;
+      case 'tab-x': e.stopPropagation(); closeTab(el.dataset.id); break;
+      case 'lv': { const lv = el.dataset.lv; if (st.lv.has(lv) && st.lv.size === 1) { toast('至少保留一个级别', 'info'); break; } if (st.lv.has(lv)) st.lv.delete(lv); else st.lv.add(lv); renderView(); break; }
+      case 'follow': { st.follow = !st.follow; const ft = curTab(); if (st.follow && ft && ft.kind === 'log' && ft.off != null && !atEnd(ft)) { loadSlice(ft, FSZ(ft.path)); break; } renderView(); break; }
+      case 'q-clear': st.q = ''; st.lv = new Set(['error', 'warn', 'info', 'debug']); renderView(); break;
+      case 'log-more': menu(el, [{ icon: 'download', label: '下载此文件', run: () => download() }, { icon: 'copy', label: '复制路径', run: () => SLC.copy(st.tab.slice(2), '路径') }, { icon: 'sparkles', label: '让 AI 总结此日志', run: () => ask('总结 ' + st.tab.split('/').pop() + ' 的异常') }, ...(() => { const t = curTab(); if (!t || t.kind !== 'log') return []; const cv = String(t.len || 'auto'); return ['-', { header: true, label: '切片大小' }, ...[['auto', `自动（${fmtB(autoLen(FSZ(t.path)))}）`], [32 * KB, '32 KB'], [64 * KB, '64 KB'], [128 * KB, '128 KB'], [256 * KB, '256 KB']].map(([v, l]) => ({ icon: String(v) === cv ? 'check' : '', label: l, run: () => { t.len = v === 'auto' ? 'auto' : v; loadSlice(t, t.off); } }))]; })()], { align: 'end' }); break;
+      case 'line': { const no = +el.dataset.no; selLine(st.lineSel === no ? null : no); break; }
+      case 'line-term': { e.stopPropagation(); const r = line(); if (!r) break; termToggle(true); $('#term-in').value = `grep -n '${r.msg.split(' ')[0]}' ${st.tab.slice(2)} | tail -n 20`; $('#term-in').focus(); break; }
+      case 'line-ai': { e.stopPropagation(); const r = line(); if (r) ask(`第 ${r.no} 行：${r.msg}`); break; }
+      case 'line-copy': { e.stopPropagation(); const r = line(); if (r) SLC.copy(`${r.tm} ${r.lv.toUpperCase()} ${r.msg}`, '日志行'); break; }
+      case 'copy-path': SLC.copy(st.tab.slice(2), '路径'); break;
+      case 'edit': { const t = curTab(); if (t && t.ed) t.ed.focus(); break; }
+      case 'ed-save': saveFile(curTab()); break;
+      case 'ed-find': { const t = curTab(); if (t && t.ed) t.ed.openSearch(); break; }
+      case 'ed-wrap': edWrapToggle(); break;
+      case 'ed-reload': reloadFile(curTab()); break;
+      case 'ed-zoom': edZoom(+el.dataset.d); break;
+      case 'ed-more': {
+        const t = curTab(); if (!t || !t.ed) break; const e2 = t.ed;
+        menu(el, [
+          { icon: 'search', label: `查找${t.ro ? '' : '与替换'}（${MOD}F）`, run: () => e2.openSearch() },
+          { icon: 'list', label: '跳到行…', run: () => e2.openGoto() },
+          '-',
+          { label: '全部折叠', run: () => e2.foldAll() }, { label: '全部展开', run: () => e2.unfoldAll() },
+          ...(t.ro ? [] : [{ label: `撤销（${MOD}Z）`, run: () => e2.undo() }, { label: '重做', run: () => e2.redo() }]),
+          '-',
+          { icon: 'copy', label: '复制路径', run: () => SLC.copy(t.path, '路径') },
+          { icon: 'copy', label: '复制全部内容', run: () => SLC.copy(e2.getValue(), '文件内容') },
+          { icon: 'download', label: '下载到本地', run: () => download() },
+        ], { align: 'end' });
+        break;
+      }
+      case 'term': termToggle(); break;
+      case 'term-clear': st.term[st.cur] = []; renderTerm(); break;
+      case 'metrics': {
+        const m = METRIC[s.id];
+        const p = pop(el, `<b>${esc(s.name)} · 资源</b>${[['CPU', m.cpu], ['内存', m.mem], ['磁盘 /', m.disk]].map((x) => `<div class='row'><span class='grow'>${x[0]}</span><span class='num'>${x[1]}%</span></div><div class='progress ${x[1] >= 85 ? 'warn' : ''}'><i style='width:${x[1]}%'></i></div>`).join('')}<div class='row'><span class='grow'>负载</span><span class='num'>1.82 1.64 1.40</span></div>${m.disk >= 85 ? `<button class='btn s' data-pop='disk'>${icon('sparkles', 'xs')}磁盘为什么快满了</button>` : ''}`);
+        p.addEventListener('click', (ev) => { if (ev.target.closest(`[data-pop='disk']`)) { p.remove(); ask('磁盘为什么快满了'); } });
+        break;
+      }
+      case 'tasks': { const list = SLC.tasks.slice(0, 6); pop(el, `<b>后台任务</b>${list.length ? list.map((t) => `<div class='row'><span class='grow'>${esc(t.title)}</span><span class='num hint'>${t.running ? Math.round(t.progress || 0) + '%' : '完成'}</span></div>${t.running && t.progress != null ? `<div class='progress'><i style='width:${t.progress}%'></i></div>` : ''}`).join('') : `<span class='hint'>没有任务</span>`}`); break; }
+      case 'palette': palette(); break;
+      case 'settings': settings(); break;
+      case 'theme': toggleTheme(); break;
+      case 'side': sideToggle(); break;
+      case 'upload': if (!usable(s)) toast(why(s), 'warn'); else $('#wb-pick').click(); break;
+      case 'download': if (!usable(s)) toast(why(s), 'warn'); else if (st.tab) download(); break;
+      case 'rec': recPanel(el); break;
+      case 'multi-live': livePanel(el); break;
+      case 'more-cond': { st.condOpen = !st.condOpen; renderView(); if (st.condOpen) { const f = $(`.cond-strip [data-k='preset'][aria-pressed='true']`) || $('.cond-strip button'); if (f) f.focus(); } break; }
+      case 'tools-batch': { try { localStorage.setItem('slc2:multi-sel', JSON.stringify([...st.sel])); } catch (e2) { /* 存储不可用时只跳转 */ } location.href = 'multi.html#batch'; break; }
+      case 'q-exc': startSearch('Exception|超时|失败', true); break;
+      case 'q-sql': startSearch('SELECT', false); break;
+      case 'split-open': if (el.getAttribute('aria-disabled') === 'true') { toast(el.dataset.reason, 'info'); break; } st.split = [...st.sel].slice(0, 4); if (st.sel.size > 4) toast('最多并排 4 台，已取前 4 台', 'info'); renderView(); break;
+      case 'split-close': st.split = null; renderView(); break;
+      case 'split-x': st.split = st.split.filter((id) => id !== el.dataset.id); renderView(); break;
+      case 'split-reconnect': { const x = S.find((y) => y.id === el.dataset.id); if (x) reconnect(x); break; }
+      default: break;
+    }
+  });
+  function download() {
+    const name = st.tab.split('/').pop();
+    const t = SLC.addTask({ kind: 'download', title: '下载 ' + name, session: cur().name, progress: 0, rate: '4.2 MB/s', running: true });
+    let p = 0; renderStatus();
+    const iv = setInterval(() => { p += 20; SLC.updateTask(t.id, { progress: p, running: p < 100 }); renderStatus(); if (p >= 100) { clearInterval(iv); toast(name + ' 下载完成', 'ok'); } }, 400);
+  }
+  /* 输入法组合期间不重建检索栏，否则拼音会被打断；组合结束后再统一刷新 */
+  const applyQ = (el) => { st.q = el.value; const pos = el.selectionStart; renderView(); const i = $('#lq'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } };
+  /* 上传：目标目录取当前页签所在目录；同名冲突三选一；登记到任务中心 */
+  const curDir = () => { const t = curTab(); return t ? t.path.slice(0, t.path.lastIndexOf('/')) || '/' : '/app/logs'; };
+  const fmtSize = (b) => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+  async function uploadFiles(files) {
+    const dir = curDir(); const list = TREE[dir] || (TREE[dir] = []);
+    for (const f of files) {
+      let name = f.name;
+      if (list.includes(name)) {
+        const r = await SLC.choose({ title: '目标目录已有同名文件', target: join(dir, name), body: '选择处理方式', actions: [{ value: 'over', label: '覆盖', kind: 'danger' }, { value: 'rename', label: '保留两者', kind: 'primary' }, { value: 'skip', label: '跳过', kind: 'ghost' }] });
+        if (!r || r.value === 'skip') { toast('已跳过 ' + name, 'info'); continue; }
+        if (r.value === 'rename') { const i = name.lastIndexOf('.'); name = i > 0 ? `${name.slice(0, i)} (1)${name.slice(i)}` : name + ' (1)'; }
+      }
+      const s = cur(); const t = SLC.addTask({ kind: 'upload', title: `上传 ${name} → ${dir}`, session: s.name, progress: 0, rate: '3.6 MB/s', running: true });
+      let p = 0; let stopped = false; t.onStop = () => { stopped = true; };
+      const iv = setInterval(() => {
+        if (stopped) { clearInterval(iv); SLC.updateTask(t.id, { running: false, sub: '已取消' }); renderStatus(); toast('已取消上传 ' + name, 'info'); return; }
+        p += 25; SLC.updateTask(t.id, { progress: Math.min(p, 100), running: p < 100 }); renderStatus();
+        if (p >= 100) { clearInterval(iv); if (!list.includes(name)) list.push(name); SIZE[name] = fmtSize(f.size || 1024); st.open.add(dir); renderTree(); toast(`${name} 已上传到 ${dir}`, 'ok'); }
+      }, 350);
+    }
+  }
+  $('#wb-pick').addEventListener('change', (e) => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) uploadFiles(fs); });
+  /* 文件拖进侧栏或主区也走上传 */
+  ['.side', '.main'].forEach((sel) => {
+    const el = $(sel);
+    el.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); el.dataset.drop = 'on'; } });
+    el.addEventListener('dragleave', () => { delete el.dataset.drop; });
+    el.addEventListener('drop', (e) => { delete el.dataset.drop; const fs = Array.from((e.dataTransfer && e.dataTransfer.files) || []); if (!fs.length) return; e.preventDefault(); if (!usable(cur())) { toast(why(cur()), 'warn'); return; } uploadFiles(fs); });
+  });
+
+  /* 录制：把当前日志新到的行写到本地文件；任务中心可停止 */
+  const recTime = () => { if (!st.rec) return ''; const sec = Math.floor((Date.now() - st.rec.start) / 1000); return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0'); };
+  const recTotal = (r) => r.targets.reduce((a, x) => a + x.lines, 0);
+  /* 录制面板（对齐正式系统「批量录制」MultiNodePanel）：勾选已打开的会话 → 开始；录制中可停止全部；停止后看本次结果 */
+  function recPanel(anchor) {
+    const path = splitPath(); const name = path.split('/').pop();
+    const pick = new Set(S.filter(usable).map((x) => x.id).filter((id) => id === st.cur || st.sel.has(id)));
+    if (!pick.size) pick.add(st.cur);
+    const p = pop(anchor, '');
+    p.classList.add('rec-pop');
+    const draw = () => {
+      if (st.rec) {
+        p.innerHTML = `<div class='row'><b class='grow'>批量录制 · 录制中</b><span class='num hint'>${recTime()}</span></div>`
+          + st.rec.targets.map((x) => `<div class='rp-row'><span class='dot ${x.ok ? 'ok pulse' : 'err'}'></span><b>${esc(x.name)}</b><span class='num hint'>${x.ok ? x.lines + ' 行' : '失败'}</span><span class='mono hint rp-path'>${esc(x.ok ? x.outPath : x.err)}</span></div>`).join('')
+          + `<div class='row'><span class='hint grow'>文件写在各节点本地</span><button class='btn s danger' data-rp='stop'>${icon('square', 'xs')}停止全部</button></div>`;
+        return;
+      }
+      if (st.recLast) {
+        const r = st.recLast;
+        p.innerHTML = `<div class='row'><b class='grow'>本次结果 · ${esc(name)}</b><span class='num hint'>${recTotal(r)} 行</span></div>`
+          + r.targets.map((x, i) => `<div class='rp-row'><span class='dot ${x.ok ? 'ok' : 'err'}'></span><b>${esc(x.name)}</b><span class='num hint'>${x.ok ? x.lines + ' 行' : '失败'}</span>${x.ok ? `<button class='icon-btn s' data-rp='dl' data-i='${i}' aria-label='下载 ${esc(x.name)} 的录制文件'>${icon('download', 'xs')}</button>` : `<button class='btn ghost s' data-rp='retry' data-i='${i}'>重试</button>`}<span class='mono hint rp-path'>${esc(x.ok ? x.outPath : x.err)}</span></div>`).join('')
+          + `<div class='row'><button class='btn s ghost' data-rp='new'>${icon('plus', 'xs')}开新一批</button><span class='grow'></span><button class='btn s primary' data-rp='dl-all'>${icon('download', 'xs')}全部下载</button></div>`;
+        return;
+      }
+      p.innerHTML = `<div class='row'><b class='grow'>批量录制</b><span class='hint mono'>${esc(name)}</span></div>`
+        + S.map((x) => `<label class='rp-row rp-pick'><input type='checkbox' data-rp='chk' data-id='${x.id}' ${pick.has(x.id) ? 'checked' : ''} aria-label='录制 ${esc(x.name)}'><span class='dot ${dotOf(x)}'></span><b>${esc(x.name)}</b><span class='hint num'>${esc(stText(x))}</span><span class='mono hint rp-path'>${esc(x.host)} · ${esc(path)}</span></label>`).join('')
+        + `<div class='row'><span class='hint grow'>未连接的会话会标为失败，可在结果里重试</span><button class='btn s primary' data-rp='start' ${pick.size ? '' : 'disabled'}>${icon('record', 'xs')}开始录制（${pick.size} 台）</button></div>`;
+    };
+    draw();
+    p.addEventListener('change', (e) => { const c = e.target.closest(`[data-rp='chk']`); if (!c) return; if (c.checked) pick.add(c.dataset.id); else pick.delete(c.dataset.id); draw(); });
+    p.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-rp]'); if (!b || b.dataset.rp === 'chk') return;
+      e.stopPropagation();
+      const k = b.dataset.rp;
+      if (k === 'start') { startRec([...pick]); draw(); }
+      else if (k === 'stop') { stopRec(); draw(); }
+      else if (k === 'new') { st.recLast = null; draw(); }
+      else if (k === 'dl') dlRec(st.recLast.targets[+b.dataset.i]);
+      else if (k === 'dl-all') st.recLast.targets.filter((x) => x.ok).forEach(dlRec);
+      else if (k === 'retry') { const x = st.recLast.targets[+b.dataset.i]; const s2 = S.find((y) => y.id === x.sid); if (!usable(s2)) { toast(`${x.name}：${why(s2)}`, 'warn', { action: { label: '重连', run: () => reconnect(s2) } }); return; } startRec([x.sid]); draw(); }
+    });
+  }
+  function startRec(ids) {
+    const path = splitPath(); const base = path.split('/').pop().replace(/\.log$/, '');
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+    /* 演示路径：正式系统由网关返回各节点的 outputPath */
+    const targets = ids.map((id) => { const s2 = S.find((y) => y.id === id); const ok = usable(s2); return { sid: id, name: s2.name, ok, lines: 0, outPath: ok ? `/tmp/slc-record/${base}-${stamp}.log` : '', err: ok ? '' : why(s2) }; });
+    st.recLast = null;
+    st.rec = { start: Date.now(), path, targets };
+    st.rec.task = SLC.addTask({ kind: 'record', title: `批量录制 ${path.split('/').pop()}（${targets.length} 台）`, session: targets.map((x) => x.name).join('、'), sub: '0 行', running: true, onStop: () => stopRec() }).id;
+    if (!st.follow) { st.follow = true; toast('录制需要实时追踪，已开启 LIVE', 'info'); }
+    renderView(); renderStatus();
+    const bad = targets.filter((x) => !x.ok).length;
+    toast(`批量录制已开始：${targets.length - bad} 台${bad ? `，${bad} 台失败` : ''}`, bad ? 'warn' : 'ok');
+  }
+  function stopRec() {
+    const r = st.rec; if (!r) return; st.rec = null; st.recLast = r;
+    SLC.updateTask(r.task, { running: false, ok: true, sub: `${recTotal(r)} 行 · ${r.targets.filter((x) => x.ok).length} 台` });
+    renderView(); renderStatus();
+    toast(`批量录制已停止：共 ${recTotal(r)} 行`, 'ok', { action: { label: '查看结果', run: () => { const b = $(`[data-wb='rec']`); if (b) recPanel(b); } } });
+  }
+  function dlRec(x) {
+    const t = SLC.addTask({ kind: 'download', title: `下载 ${x.name} 录制文件`, session: x.name, progress: 0, rate: '4.2 MB/s', running: true });
+    let p = 0; renderStatus();
+    const iv = setInterval(() => { p += 25; SLC.updateTask(t.id, { progress: Math.min(p, 100), running: p < 100 }); renderStatus(); if (p >= 100) { clearInterval(iv); toast(`${x.name} 的录制文件已下载`, 'ok'); } }, 300);
+  }
+
+  /* 高级检索条件（对齐正式系统 SearchQueryPanel 的「高级检索条件」抽屉）：预设只改参数，作用于下一次全文件检索 */
+  const MODE_L = { phrase: '精确包含', any: '任意一个', all: '同时包含' };
+  const curCond = () => ({ re: !!st.re, mode: st.kmode || 'phrase', ctx: st.ctxN, ex: (st.ex || '').trim(), time: st.time, from: st.from, to: st.to });
+  const condDirty = () => !!st.re || st.kmode !== 'phrase' || st.ctxN !== 3 || !!(st.ex || '').trim() || st.time !== 'all';
+  const condText = (c) => [c.re ? '正则' : MODE_L[c.mode || 'phrase'], c.ctx == null ? '' : c.ctx ? `上下文 ±${c.ctx}` : '仅命中', c.ex ? `排除 ${c.ex}` : '', c.time === 'custom' ? `${c.from || '文件头'} ~ ${c.to || '文件尾'}` : ({ all: '全部时间', '1h': '近 1 小时', today: '今天' }[c.time] || '全部时间')].filter(Boolean).join(' · ');
+  const PRESETS = [['常规', { kmode: 'phrase', ctxN: 3 }], ['查 SQL', { kmode: 'all', ctxN: 2 }], ['查异常', { kmode: 'any', ctxN: 8 }], ['大日志快筛', { kmode: 'phrase', ctxN: 1 }]];
+  const applyPreset = (name) => { const p = PRESETS.find((x) => x[0] === name) || PRESETS[0]; Object.assign(st, p[1], { re: false, ex: '', time: 'all', from: '', to: '', preset: p[0] }); };
+  /* 高级检索条件：工具栏下方就地展开的条件条（对齐正式系统字段与预设）；作用于下一次全文件检索 */
+  function condStrip() {
+    if (!st.condOpen) return '';
+    const t = curTab(); if (!t || t.kind !== 'log') return '';
+    const seg = (k, opts, lab) => `<div class='seg' role='group' aria-label='${lab}'>${opts.map(([v, l]) => `<button data-wb='cd' data-k='${k}' data-v='${esc(v)}' aria-pressed='${String(st[k]) === String(v)}'>${l}</button>`).join('')}</div>`;
+    return `<div class='cond-strip' role='region' aria-label='高级检索条件'>
+      <span class='cs-g'><span class='cs-l'>预设</span>${seg('preset', PRESETS.map(([l]) => [l, l]), '预设')}</span>
+      <span class='cs-g'><span class='cs-l'>匹配</span>${seg('kmode', [['phrase', '精确包含'], ['any', '任意一个'], ['all', '同时包含']], '匹配方式')}<button class='btn s' data-wb='cd' data-k='re' aria-pressed='${!!st.re}' title='把关键字当正则；开启后忽略匹配方式'>正则</button></span>
+      <label class='cs-g'><span class='cs-l'>上下文</span><input class='input cs-n num' id='cd-ctx' type='number' min='0' max='20' value='${st.ctxN}' title='命中前后各 N 行，0 为仅命中'></label>
+      <span class='cs-g'><span class='cs-l'>时间</span>${seg('time', [['all', '全部'], ['1h', '近 1 小时'], ['today', '今天'], ['custom', '自定义']], '时间范围')}${st.time === 'custom' ? `<input class='input cs-t mono' id='cd-from' placeholder='起 11-24 08:00' value='${esc(st.from || '')}' aria-label='起始时间' autocomplete='off'><input class='input cs-t mono' id='cd-to' placeholder='止 11-25' value='${esc(st.to || '')}' aria-label='截止时间' autocomplete='off'>` : ''}</span>
+      <span class='cs-tail'><label class='cs-g cs-ex'><span class='cs-l'>排除</span><input class='input' id='cd-ex' placeholder='排除含这些词的行，空格分隔' value='${esc(st.ex || '')}' autocomplete='off'></label>
+      <span class='cs-end'><button class='btn s ghost' data-wb='cd' data-k='reset'>重置</button><button class='btn s primary' data-wb='cd' data-k='apply' title='${esc(condText(curCond()))}'>${icon('search', 'xs')}应用并检索</button><button class='icon-btn s' data-wb='cd' data-k='x' aria-label='收起条件' title='收起（Esc）'>${icon('x', 's')}</button></span></span>
+    </div>`;
+  }
+  /* 只改漏斗按钮的小圆点和提示，不整页重绘（输入排除词时不打断输入） */
+  const refreshCondUi = () => {
+    const b = $(`[data-wb='more-cond']`); if (!b) return; const d = condDirty(); const dot = b.querySelector('.lb-dot');
+    if (d && !dot) b.insertAdjacentHTML('beforeend', `<i class='lb-dot'></i>`); else if (!d && dot) dot.remove();
+    b.title = '高级检索条件' + (d ? '：' + condText(curCond()) : '');
+    const a = $(`.cond-strip [data-k='apply']`); if (a) a.title = condText(curCond());
+  };
+  const closeCond = () => { st.condOpen = false; renderView(); const b = $(`[data-wb='more-cond']`); if (b) b.focus(); };
+  const applyCond = () => {
+    const qv = (st.q || ($('#lq') && $('#lq').value) || '').trim();
+    if (!qv) { toast('先在检索框输入关键字', 'info'); const i = $('#lq'); if (i) i.focus(); return; }
+    if (startSearch(qv)) { st.condOpen = false; renderView(); }
+  };
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest(`[data-wb='cd']`); if (!b) return; const k = b.dataset.k;
+    if (k === 'x') { closeCond(); return; }
+    if (k === 'apply') { applyCond(); return; }
+    if (k === 'reset') applyPreset('常规');
+    else if (k === 'preset') applyPreset(b.dataset.v);
+    else if (k === 're') { st.re = !st.re; st.preset = '自定义'; }
+    else { st[k] = b.dataset.v; st.preset = '自定义'; }
+    renderView();
+  });
+  root.addEventListener('input', (e) => {
+    const id = e.target.id; if (!/^cd-/.test(id || '')) return;
+    if (id === 'cd-ctx') st.ctxN = Math.max(0, Math.min(20, Math.round(+e.target.value || 0)));
+    else if (id === 'cd-ex') st.ex = e.target.value; else if (id === 'cd-from') st.from = e.target.value; else if (id === 'cd-to') st.to = e.target.value;
+    st.preset = '自定义'; $$(`.cond-strip [data-k='preset']`).forEach((x) => x.setAttribute('aria-pressed', 'false')); refreshCondUi();
+  });
+  root.addEventListener('keydown', (e) => {
+    if (e.isComposing || !e.target.closest || !e.target.closest('.cond-strip')) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCond(); }
+    else if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); applyCond(); }
+  });
+  /* ── 大日志：按偏移读切片、预取、全文件检索任务、结果页签、文件概览（对齐正式系统 apiGetLogSlice / apiCreateSearchTask） ── */
+  const KB = 1024; const MB = KB * 1024; const GB = MB * 1024;
+  const BYTES = { 'app.log': 2469606195, 'error.log': 839680, 'access.log': 50331648, 'syslog': 3250585 };
+  const LINE_B = 640;
+  const BASE = (p) => BYTES[p.split('/').pop()] || 256 * KB;
+  /* 文件长度按「服务器 + 路径」各记一份：同一路径在不同服务器上是不同的文件；LIVE 追加会让它真实增长 */
+  const SZ = {};
+  const fk = (p, sid) => (sid || st.cur) + '|' + p;
+  const FSZ = (p, sid) => SZ[fk(p, sid)] || BASE(p);
+  const linesOf = (p, sid) => Math.ceil(FSZ(p, sid) / LINE_B);
+  const fmtB = (n) => n >= GB ? (n / GB).toFixed(2).replace(/\.?0+$/, '') + ' GB' : n >= MB ? (n / MB).toFixed(1).replace(/\.0$/, '') + ' MB' : n >= KB ? Math.round(n / KB) + ' KB' : Math.round(n) + ' B';
+  const fmtN = (n) => Math.round(n).toLocaleString('en-US');
+  const autoLen = (size) => size > 512 * MB ? 256 * KB : size > 16 * MB ? 128 * KB : 64 * KB;
+  const sliceLen = (t) => (!t.len || t.len === 'auto') ? autoLen(FSZ(t.path)) : t.len;
+  const atEnd = (t) => t.off != null && t.off + sliceLen(t) >= FSZ(t.path);
+  const T0 = Date.UTC(2026, 10, 18, 0, 0, 0); const SPAN = 7 * 86400e3 + 6 * 3600e3;
+  /* 每行时间固定 = 行号 × 固定间隔；文件增长只追加更晚的行，不改动已有行 */
+  const DT = (p) => (SPAN * LINE_B) / BASE(p);
+  const tmOf = (path, no) => new Date(T0 + (no - 1) * DT(path)).toISOString();
+  const dayIdx = (path, no) => Math.floor(((no - 1) * DT(path)) / 86400e3);
+  const dayLabel = (d) => new Date(T0 + d * 86400e3).toISOString().slice(5, 10);
+  /* 错误热度：两段事故（约 62% 处数据库超时、93% 处磁盘写满），切片条刻度与概览直方图共用 */
+  const heat = (p) => .06 + .34 * Math.exp(-(((p - .62) / .012) ** 2)) + .5 * Math.exp(-(((p - .93) / .008) ** 2));
+  const seedOf = (k) => [...k].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 233280, 7);
+  const SEED = {}; const seedFor = (sid, path) => { const k = sid + '|' + path; return SEED[k] != null ? SEED[k] : (SEED[k] = seedOf(k)); };
+  const h32 = (a) => { a = Math.imul(a ^ (a >>> 16), 0x45d9f3b); a = Math.imul(a ^ (a >>> 16), 0x45d9f3b); return (a ^ (a >>> 16)) >>> 0; };
+  /* 同一服务器、同一文件、同一行号的内容唯一确定：原文、结果、上下文、预览、书签读的都是这一份，任何地方都不改写原文 */
+  function lineAt(path, no, sid) {
+    const b = seedFor(sid || st.cur, path);
+    const r1 = h32(b * 7919 + no) / 4294967296; const r2 = h32(b * 104729 + no * 3 + 1) / 4294967296;
+    const p = ((no - 1) * LINE_B) / BASE(path); const e = heat(p);
+    const lv = r1 < e ? 'error' : r1 < e + .12 ? 'warn' : r1 < .88 ? 'info' : 'debug';
+    let mi = Math.floor(r2 * MSG[lv].length);
+    if (lv === 'error' && p > .9 && p <= 1) mi = 2; else if (lv === 'error' && p > .55 && p < .7) mi = 0;
+    return { lv, mi };
+  }
+  function rowOf(path, no, sid) { const { lv, mi } = lineAt(path, no, sid); const iso = tmOf(path, no); return { no, lv, msg: MSG[lv][mi], tm: iso.slice(11, 23), day: iso.slice(5, 10), off: (no - 1) * LINE_B }; }
+  function genSlice(path, off, len, sid) {
+    const size = FSZ(path, sid); off = Math.max(0, off); const end = Math.min(size, off + len); const out = [];
+    if (end <= off) return out;
+    const n0 = Math.floor(off / LINE_B) + 1; const n1 = Math.floor((end - 1) / LINE_B) + 1;
+    for (let no = n0; no <= n1; no++) out.push(rowOf(path, no, sid));
+    return out;
+  }
+  const KEYS = ['No space left on device', '数据库连接超时', 'NullPointerException', '慢查询', '磁盘使用率', 'payment-gw 503', 'GET /api/orders', 'POST /api/login', '定时任务 cleanup', '健康检查', 'cache hit', 'trace id'];
+  const msgKey = (m) => KEYS.find((k) => m.includes(k)) || m.slice(0, 24);
+  const test = (q, re, msg) => { if (re) { try { return new RegExp(q, 'i').test(msg); } catch (e) { return false; } } return msg.toLowerCase().includes(q.toLowerCase()); };
+  const hq = (txt, q, re) => { const a = st.q; const b = st.re; st.q = q; st.re = re; const o = hl(txt); st.q = a; st.re = b; return o; };
+  const srvName = (id) => (S.find((x) => x.id === id) || {}).name || id;
+  const tabTitle = (t) => t.kind === 'result' ? `检索结果 · 来自 ${srvName(t.sid)} · ${t.path}` : t.path;
+  const lnCls = (lv) => lv === 'error' ? 'e' : lv === 'warn' ? 'w' : '';
+  const plainRow = (r, o = {}) => `<div class='ln ${lnCls(r.lv)}${o.cls ? ' ' + o.cls : ''}'${o.sel ? ` aria-selected='true'` : ''}><span class='no num'>${r.no}</span><span class='tm num' title='${r.day} ${r.tm}'>${o.short ? r.tm.slice(0, 8) : `${r.day} ${r.tm.slice(0, 8)}`}</span><span class='lvc lv lv-${r.lv}'>${r.lv.toUpperCase()}</span><span class='msg'>${o.msg != null ? o.msg : esc(r.msg)}</span></div>`;
+  /* 书签、结果都按「服务器 + 路径」认领，切服务器不会串到别的机器 */
+  const bmOf = (p) => { const k = fk(p); return st.bm[k] || (st.bm[k] = new Set()); };
+  const lastRes = (path) => st.tabs.filter((x) => x.kind === 'result' && x.path === path && x.sid === st.cur).pop();
+  /* 结果中再筛选：作用于全部已保留的命中（不是只筛已显示的那一页）；输入原样保留，匹配时才去首尾空格 */
+  const listOf = (r) => {
+    const q = (r.rf || '').trim(); const k = q + '|' + (r.dayF == null ? '' : r.dayF);
+    if (r._k === k && r._l) return r._l;
+    r._l = !q && r.dayF == null ? r.hits : r.hits.filter((no) => {
+      if (r.dayF != null && dayIdx(r.path, no) !== r.dayF) return false;
+      if (!q) return true; if (String(no).includes(q)) return true;
+      const { lv, mi } = lineAt(r.path, no, r.sid); return test(q, false, MSG[lv][mi]);
+    });
+    r._k = k; return r._l;
+  };
+
+  const keyOf = (t, off) => fk(t.path) + '@' + off + '+' + sliceLen(t);
+  function ensureSlice(t) {
+    const size = FSZ(t.path); const len = sliceLen(t);
+    if (t.off == null) { t.off = Math.max(0, size - len); t.lat = 46; t.hitCache = false; }
+    t.off = Math.max(0, Math.min(t.off, Math.max(0, size - len)));
+    const k = keyOf(t, t.off);
+    if (logs[t.path] && logs[t.path].key === k) return;
+    const rows = genSlice(t.path, t.off, len); rows.key = k; logs[t.path] = rows; st.cache.add(k);
+  }
+  /* 翻片：已缓存的切片直接显示（秒开），未缓存的先出骨架再填充 */
+  function loadSlice(t, off) {
+    const size = FSZ(t.path); const len = sliceLen(t);
+    off = Math.max(0, Math.min(Math.round(off), Math.max(0, size - len)));
+    const k = keyOf(t, off); const cached = st.cache.has(k);
+    t.off = off; t.pf = false; if (!atEnd(t)) st.follow = false;
+    st.lineSel = st.jump && st.jump.path === t.path ? st.jump.no : null;
+    t.hitCache = cached; t.lat = cached ? 0 : 28 + Math.round(Math.random() * 60);
+    /* 请求序号：较早的读取晚回来时直接丢弃，不覆盖新视图；用户已切走页签时也不重绘 */
+    const seq = (t.seq = (t.seq || 0) + 1);
+    const done = () => { if (t.seq !== seq) return; if (st.loading === t.id) st.loading = null; if (curTab() === t) renderView(); };
+    if (cached) { if (st.loading === t.id) st.loading = null; renderView(); return; }
+    st.loading = t.id; renderView(); setTimeout(done, t.lat + 120);
+  }
+  function prefetch(t) {
+    const len = sliceLen(t); const size = FSZ(t.path); const off = t.off; const seq = t.seq; const sid = st.cur;
+    setTimeout(() => {
+      if (t.off !== off || t.seq !== seq || st.cur !== sid) return;
+      [off - len, off + len].forEach((o) => { if (o < 0 || o >= size) return; st.cache.add(fk(t.path, sid) + '@' + Math.max(0, Math.min(o, size - len)) + '+' + len); });
+      t.pf = true; if (curTab() !== t) return;
+      const m = $('#sl-pf'); if (m) m.textContent = size > len ? '已预取前后各 1 片' : '';
+    }, 260);
+  }
+
+  function hnHtml(t) {
+    const h = st.hn; if (!h || h.path !== t.path || h.sid !== st.cur) return '';
+    const r = st.tabs.find((x) => x.id === h.rid); if (!r) return '';
+    const l = listOf(r);
+    return `<span class='hn'>${icon('search', 'xs')}<span class='mono'>「${esc(r.q)}」</span><span class='num'>${l.length ? r.i + 1 : 0}/${fmtN(l.length)}</span><button class='icon-btn s' data-wb='hn-nav' data-d='-1' aria-label='上一处命中' title='上一处（Shift+F3）'>${icon('arrowUp', 'xs')}</button><button class='icon-btn s' data-wb='hn-nav' data-d='1' aria-label='下一处命中' title='下一处（F3）'>${icon('arrowDown', 'xs')}</button><button class='btn s ghost' data-wb='hn-back'>结果</button><button class='icon-btn s' data-wb='hn-x' aria-label='退出命中导航'>${icon('x', 'xs')}</button></span>`;
+  }
+  /* 滑块位置：按滑块实际宽度约束，文件尾时不会被轨道裁掉 */
+  const winLeft = (pct, w) => `min(${pct.toFixed(3)}%, calc(100% - max(${w.toFixed(3)}%, 8px)))`;
+  function sliceBar(t) {
+    const size = FSZ(t.path); const len = sliceLen(t); const whole = size <= len;
+    const a = whole ? 0 : (t.off / size) * 100; const w = Math.min(100, (len / size) * 100);
+    const ticks = [];
+    for (let i = 0; i < 120; i++) { const h = heat((i + .5) / 120); if (h > .1) ticks.push(`<i class='tk' style='left:${(i / 1.2).toFixed(2)}%;opacity:${Math.min(.9, h * 1.4).toFixed(2)}'></i>`); }
+    const res = lastRes(t.path);
+    if (res) { const seen = new Set(); const step = Math.max(1, Math.floor(res.hits.length / 4000)); for (let k = 0; k < res.hits.length; k += step) { const b = Math.floor((((res.hits[k] - 1) * LINE_B) / size) * 200); if (!seen.has(b)) { seen.add(b); ticks.push(`<i class='tk h' style='left:${(b / 2).toFixed(1)}%'></i>`); } } }
+    const dis = whole ? ` aria-disabled='true' data-reason='文件小于一个切片，已完整加载'` : '';
+    const J = [['头', 0], ['25%', .25], ['50%', .5], ['75%', .75], ['尾', 1]];
+    const bm = bmOf(t.path).size; const end = Math.min(size, t.off + len);
+    const pos = whole ? '完整文件' : t.off === 0 ? '文件头' : atEnd(t) ? '文件尾' : '中段';
+    /* 宽屏一行：跳转 · 翻片 · 滑轨（弹性占满）· 切片大小 · 书签 · 位置；窄屏滑轨单独一行 */
+    return `<div class='slice-bar'><div class='sl-row'>${hnHtml(t)}
+        <div class='seg' role='group' aria-label='跳转'>${J.map(([l, p]) => `<button data-wb='sl-jump' data-p='${p}'${dis}>${l}</button>`).join('')}</div>
+        <button class='icon-btn s' data-wb='sl-prev' aria-label='上一片' title='上一片'${t.off === 0 ? ` aria-disabled='true' data-reason='已在文件头'` : ''}>${icon('arrowUp', 's')}</button>
+        <button class='icon-btn s' data-wb='sl-next' aria-label='下一片' title='下一片'${atEnd(t) ? ` aria-disabled='true' data-reason='已在文件尾'` : ''}>${icon('arrowDown', 's')}</button>
+        <div class='sl-track' data-wb='sl-track' role='slider' tabindex='0' aria-label='切片位置（方向键翻片，PageUp/PageDown 跳 10%，Home/End 到头尾）' aria-valuemin='0' aria-valuemax='100' aria-valuenow='${Math.round(a)}' aria-valuetext='${pos} · ${a.toFixed(1)}%' title='拖动或点击定位；红色刻度为 ERROR 密集处${res ? '，蓝色为检索命中' : ''}'${dis}>${ticks.join('')}<span class='sl-win' style='left:${winLeft(a, w)};width:${w.toFixed(3)}%'></span></div>
+        <select class='select' data-wb='sl-size' aria-label='切片大小' title='切片大小'>${[['auto', `自动（${fmtB(autoLen(size))}）`], [32 * KB, '32 KB'], [64 * KB, '64 KB'], [128 * KB, '128 KB'], [256 * KB, '256 KB']].map(([v, l]) => `<option value='${v}'${String(t.len || 'auto') === String(v) ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        ${bm ? `<button class='btn s ghost' data-wb='bm-list'>${icon('bookmark', 'xs')}书签 <span class='num'>${bm}</span></button>` : ''}
+        <span class='sl-meta'><span class='num' id='sl-off' title='字节偏移 ${fmtN(t.off)} → ${fmtN(end)}'>${fmtB(t.off)} / ${fmtB(size)}</span><span>${pos}</span><span class='wide ${t.hitCache ? 'ok' : ''}'>${t.hitCache ? '缓存命中 · 0ms' : `读取 <span class='num'>${t.lat || 0}ms</span>`}</span><span class='wide' id='sl-pf'>${t.pf && !whole ? '已预取前后各 1 片' : ''}</span></span>
+      </div></div>`;
+  }
+  /* 全文件检索：后台任务，不锁工作区；启动时冻结条件（服务器 / 文件 / 检索词 / 正则 / 时间范围 / 上下文），完成后结果在新页签打开 */
+  let srchSeq = 0; const CAP = 200000;
+  const RANGE_L = { all: '全部时间', '1h': '近 1 小时', today: '今天', custom: '自定义时间' };
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  /* 匹配器（对齐正式系统）：精确包含 / 任意一个 / 同时包含 / 正则，再减去排除词 */
+  function mkTest(q, c) {
+    const lo = (m) => m.toLowerCase();
+    const exs = String(c.ex || '').toLowerCase().split(/\s+/).filter(Boolean);
+    let base;
+    if (c.re) { const r = new RegExp(q, 'i'); base = (m) => r.test(m); }
+    else {
+      const ws = c.mode === 'phrase' || !c.mode ? [q.toLowerCase()] : q.toLowerCase().split(/\s+/).filter(Boolean);
+      base = c.mode === 'any' ? (m) => ws.some((x) => lo(m).includes(x)) : (m) => ws.every((x) => lo(m).includes(x));
+    }
+    return (m) => base(m) && !exs.some((x) => lo(m).includes(x));
+  }
+  /* 高亮用的模式：任意 / 同时包含时逐词高亮 */
+  const hlOf = (q, c) => c.re ? [q, true] : (c.mode === 'phrase' || !c.mode) ? [q, false] : [q.split(/\s+/).filter(Boolean).map(escRe).join('|'), true];
+  const parseT = (s) => { const m = String(s || '').trim().match(/^(?:(\d{4})-)?(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/); if (!m) return null; return Date.UTC(+(m[1] || 2026), +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)); };
+  function rangeOf(path, c) {
+    const N = linesOf(path); const time = c.time;
+    if (!time || time === 'all') return [1, N];
+    const endMs = T0 + (N - 1) * DT(path); const toNo = (ms) => Math.floor((ms - T0) / DT(path)) + 1;
+    let a; let b;
+    if (time === 'custom') {
+      a = c.from ? parseT(c.from) : T0; b = c.to ? parseT(c.to) : endMs;
+      if (a == null || b == null) { toast('时间格式应为「月-日 时:分」，如 11-24 08:00', 'warn'); return null; }
+      if (c.to && !/\d:\d/.test(c.to)) b += 86400e3 - 1;
+    } else { b = endMs; a = time === '1h' ? endMs - 3600e3 : Math.floor(endMs / 86400e3) * 86400e3; }
+    const n0 = Math.max(1, toNo(a)); const n1 = Math.min(N, toNo(b));
+    if (n1 < n0) { toast(`所选时间段不在文件范围内（${dayLabel(0)} 00:00 ~ ${new Date(endMs).toISOString().slice(5, 16).replace('T', ' ')}）`, 'warn'); return null; }
+    return [n0, n1];
+  }
+  /* exact：从行菜单 / 概览发起的「检索这条消息」，固定按精确包含、不带排除词 */
+  function startSearch(q, re, exact) {
+    q = (q || '').trim(); const t = curTab(); const s = cur();
+    if (!q) { toast('先输入检索词', 'info'); const i = $('#lq'); if (i) i.focus(); return false; }
+    if (!t || (t.kind !== 'log' && t.kind !== 'result')) { toast('先打开一个日志文件', 'info'); return false; }
+    if (!usable(s)) { toast(why(s), 'warn'); return false; }
+    if (re != null && !exact) st.re = re;
+    const c = curCond(); if (exact) { c.re = false; c.mode = 'phrase'; c.ex = ''; }
+    let tf; try { tf = mkTest(q, c); } catch (e) { toast('正则写法有误：' + e.message, 'warn'); return false; }
+    const path = t.path; const rg = rangeOf(path, c); if (!rg) return false;
+    if (st.search) { const o = st.search; clearInterval(o.timer); SLC.updateTask(o.task, { running: false, sub: '已被新检索替代' }); st.search = null; }
+    const [n0, n1] = rg; const hl = hlOf(q, c);
+    const mask = new Set(); Object.keys(MSG).forEach((lv) => MSG[lv].forEach((m, i) => { if (tf(m)) mask.add(lv + i); }));
+    const j = Object.assign({ id: ++srchSeq, sid: s.id, path, q }, c, { hlQ: hl[0], hlRe: hl[1], n0, n1, pos: n0, size: (n1 - n0 + 1) * LINE_B, scanned: 0, count: 0, hits: [], byMsg: {}, byDay: {}, mask, t0: Date.now() });
+    j.task = SLC.addTask({ kind: 'search', title: `检索「${q}」`, session: s.name, progress: 0, rate: '1.2 GB/s', sub: `${path} · ${condText(j)}`, running: true, onStop: () => stopSearch(j) }).id;
+    st.search = j; st.q = '';
+    const step = Math.round((1.25 * GB * .1) / LINE_B);
+    j.timer = setInterval(() => {
+      const end = Math.min(j.n1, j.pos + Math.round(step * (.8 + Math.random() * .4)) - 1);
+      if (j.mask.size) for (let no = j.pos; no <= end; no++) {
+        const { lv, mi } = lineAt(j.path, no, j.sid); const mk = lv + mi; if (!j.mask.has(mk)) continue;
+        j.count++; if (j.hits.length < CAP) j.hits.push(no);
+        j.byMsg[mk] = (j.byMsg[mk] || 0) + 1; const d = dayIdx(j.path, no); j.byDay[d] = (j.byDay[d] || 0) + 1;
+      }
+      j.pos = end + 1; j.scanned = (j.pos - j.n0) * LINE_B;
+      SLC.updateTask(j.task, { progress: Math.round((j.scanned / j.size) * 100), sub: `${fmtB(j.scanned)} / ${fmtB(j.size)} · ${fmtN(j.count)} 命中` });
+      updStrip(j);
+      if (j.pos > j.n1) finishSearch(j);
+    }, 100);
+    renderView(); renderStatus();
+    return true;
+  }
+  function updStrip(j) {
+    const el = $('#srch'); if (!el || st.cur !== j.sid) return;
+    el.querySelector('.bar i').style.width = ((j.scanned / j.size) * 100).toFixed(1) + '%';
+    el.querySelector(`[data-k='sc']`).textContent = `${fmtB(j.scanned)} / ${fmtB(j.size)}`;
+    el.querySelector(`[data-k='h']`).textContent = `${fmtN(j.count)} 命中`;
+    el.querySelector(`[data-k='el']`).textContent = ((Date.now() - j.t0) / 1000).toFixed(1) + 's';
+  }
+  function searchStrip(t) {
+    const j = st.search; if (!j || j.path !== t.path || j.sid !== st.cur) return '';
+    return `<div class='srch' id='srch' role='status'>${icon('loader', 's').replace("class='icon", "class='icon lo")}<span>检索 <b class='mono'>「${esc(j.q)}」</b></span><span class='bar'><i style='width:${((j.scanned / j.size) * 100).toFixed(1)}%'></i></span><span class='num' data-k='sc'>${fmtB(j.scanned)} / ${fmtB(j.size)}</span><span class='num' data-k='h'>${fmtN(j.count)} 命中</span><span class='num' data-k='el'>${((Date.now() - j.t0) / 1000).toFixed(1)}s</span><span class='hint grow'>${esc(condText(j))} · 后台进行中，可继续翻看；完成后在新页签打开</span><button class='btn s ghost' data-wb='srch-stop'>${icon('square', 'xs')}停止</button></div>`;
+  }
+  function stopSearch(j) { if (!j || st.search !== j) return; finishSearch(j, true); }
+  function finishSearch(j, stopped) {
+    clearInterval(j.timer); if (st.search === j) st.search = null;
+    const ms = Date.now() - j.t0;
+    SLC.updateTask(j.task, { running: false, progress: stopped ? Math.round((j.scanned / j.size) * 100) : 100, sub: `${stopped ? '已停止 · ' : ''}${fmtN(j.count)} 命中 · ${(ms / 1000).toFixed(1)}s` });
+    renderStatus();
+    const where = j.sid === st.cur ? '' : `（${srvName(j.sid)}）`;
+    if (!j.count) { toast(`「${j.q}」在${where} ${fmtB(j.scanned)} 中没有命中`, 'info'); renderView(); return; }
+    const r = { id: 'r:' + j.id, kind: 'result', sid: j.sid, path: j.path, q: j.q, re: j.re, time: j.time, mode: j.mode, ex: j.ex, from: j.from, to: j.to, hlQ: j.hlQ, hlRe: j.hlRe, hits: j.hits, count: j.count, byMsg: j.byMsg, byDay: j.byDay, ms, scanned: j.scanned, stopped: !!stopped, i: 0, ctx: j.ctx, ctx0: j.ctx, rf: '', dayF: null, shown: 500, label: `「${j.q}」${fmtN(j.count)}` };
+    st.tabs.push(r);
+    /* 来源服务器已不是当前服务器时，不抢开页签，只提示；点“查看结果”才切回来源服务器 */
+    const open = () => { if (st.cur !== r.sid) pick(r.sid); st.tab = r.id; renderTabs(); renderView(); renderTree(); };
+    const t = curTab();
+    if (st.cur === j.sid && t && t.path === j.path) open(); else { renderTabs(); renderView(); toast(`检索完成${where}：${fmtN(r.count)} 命中`, 'ok', { action: { label: '查看结果', run: open } }); }
+  }
+
+  /* 结果页签：再筛选 / 仅命中·上下文 ±N / 命中导航；宽屏右侧是命中预览与归并统计 */
+  function hitRow(t, no, k) {
+    const x = rowOf(t.path, no, t.sid); const on = k === t.i;
+    return `<div class='ln hitln ${lnCls(x.lv)}' role='option' data-wb='res-hit' data-k='${k}' tabindex='${on ? 0 : -1}' aria-selected='${on}' title='单击选中预览 · 双击或回车跳回原文第 ${x.no} 行'><span class='no num'>${x.no}</span><span class='tm num' title='${x.day} ${x.tm}'>${x.day} ${x.tm.slice(0, 8)}</span><span class='lvc lv lv-${x.lv}'>${x.lv.toUpperCase()}</span><span class='msg'>${hq(x.msg, t.hlQ, t.hlRe)}</span></div>`;
+  }
+  /* 像 grep -C：相邻命中的上下文合并成一段，段与段之间用分隔线 */
+  function ctxBody(t, list, n) {
+    const c = t.ctx; const kOf = new Map(); const segs = []; const N = linesOf(t.path, t.sid);
+    for (let k = 0; k < n; k++) { const no = list[k]; kOf.set(no, k); const a = Math.max(1, no - c); const b = Math.min(N, no + c); const last = segs[segs.length - 1]; if (last && a <= last[1] + 1) last[1] = Math.max(last[1], b); else segs.push([a, b]); }
+    return segs.map(([a, b]) => { let h = ''; for (let no = a; no <= b; no++) h += kOf.has(no) ? hitRow(t, no, kOf.get(no)) : plainRow(rowOf(t.path, no, t.sid), { cls: 'ctxl' }); return `<div class='ctx-g'>${h}</div>`; }).join('');
+  }
+  function resSide(t, list) {
+    const no = list[t.i]; const c = Math.max(t.ctx, 5);
+    let pv = `<div class='empty'><p>没有选中的命中</p></div>`;
+    if (no != null) {
+      const x = rowOf(t.path, no, t.sid); const rows = genSlice(t.path, (no - 1 - c) * LINE_B, (2 * c + 1) * LINE_B, t.sid);
+      pv = `<div class='pv-h'><b>第 <span class='num'>${fmtN(no)}</span> 行</b><span class='num hint'>${x.day} ${x.tm}</span><span class='lv lv-${x.lv}'>${x.lv.toUpperCase()}</span><span class='hint'>前后各 ${c} 行</span><span class='grow'></span><button class='btn s primary' data-wb='res-open'>${icon('fileText', 'xs')}在原文中打开</button></div><div class='log pv-log' aria-label='命中预览'>${rows.map((r) => r.no === no ? plainRow(r, { short: true, sel: true, msg: hq(r.msg, t.hlQ, t.hlRe) }) : plainRow(r, { short: true, cls: 'ctxl' })).join('')}</div>`;
+    }
+    const msgs = Object.entries(t.byMsg).sort((a, b) => b[1] - a[1]);
+    const days = Object.entries(t.byDay).map(([d, n]) => [+d, n]).sort((a, b) => a[0] - b[0]); const mx = Math.max(1, ...days.map((d) => d[1]));
+    const fm = `<section class='fc'><div class='fc-h'><b>按消息归并</b><span>${fmtN(t.count)} 条命中 · 点击在结果中筛选</span></div>${msgs.map(([k, n]) => { const lv = k.replace(/\d+$/, ''); const m = MSG[lv][+k.slice(lv.length)]; const key = msgKey(m); return `<button class='fc-i' data-wb='res-fm' data-q='${esc(key)}' aria-pressed='${(t.rf || '').trim() === key}'><span class='lv lv-${lv}'>${lv.toUpperCase()}</span><span class='m mono'>${esc(m)}</span><span class='num hint'>${fmtN(n)}</span></button>`; }).join('')}</section>`;
+    const fd = days.length > 1 ? `<section class='fc'><div class='fc-h'><b>按天分布</b><span>点击只看当天，再点取消</span></div><div class='fc-days'>${days.map(([d, n]) => `<button data-wb='res-fd' data-d='${d}' aria-pressed='${t.dayF === d}' title='${dayLabel(d)} · ${fmtN(n)} 条' aria-label='只看 ${dayLabel(d)}，${fmtN(n)} 条'><i style='height:${Math.max(4, (n / mx) * 74).toFixed(0)}%'></i><span class='num'>${dayLabel(d)}</span></button>`).join('')}</div></section>` : '';
+    return pv + fm + fd;
+  }
+  function renderResult(v, t) {
+    const list = listOf(t); if (t.i >= list.length) t.i = Math.max(0, list.length - 1);
+    if (t.i >= t.shown) t.shown = Math.ceil((t.i + 1) / 500) * 500;
+    const n = Math.min(list.length, t.shown); const size = FSZ(t.path, t.sid); const other = t.sid !== st.cur;
+    const filt = !!(t.rf || '').trim() || t.dayF != null;
+    let body;
+    if (!list.length) body = `<div class='empty'><p>筛选后没有结果</p><button class='btn s' data-wb='res-rf-clear'>清除筛选</button></div>`;
+    else {
+      body = t.ctx ? ctxBody(t, list, n) : list.slice(0, n).map((no, k) => hitRow(t, no, k)).join('');
+      const more = [];
+      if (n < list.length) more.push(`已显示 <span class='num'>${fmtN(n)}</span> / <span class='num'>${fmtN(list.length)}</span> 条<button class='btn s' data-wb='res-more'>再显示 ${fmtN(Math.min(500, list.length - n))} 条</button>`);
+      if (t.count > t.hits.length) more.push(`共 <span class='num'>${fmtN(t.count)}</span> 条命中，结果只保留按文件顺序的前 <span class='num'>${fmtN(t.hits.length)}</span> 条；可在「更多条件」里加时间范围缩小`);
+      if (more.length) body += `<div class='res-more'>${more.join('<br>')}</div>`;
+    }
+    const step = Math.max(1, Math.floor(list.length / 3000)); const seen = new Set(); let ticks = '';
+    for (let k = 0; k < list.length; k += step) { const b = Math.floor((((list[k] - 1) * LINE_B) / size) * 400); if (!seen.has(b)) { seen.add(b); ticks += `<i class='tk h' style='left:${(b / 4).toFixed(2)}%'></i>`; } }
+    const curNo = list[t.i];
+    v.innerHTML = `<div class='log-bar'>
+        <button class='btn s ghost' data-wb='res-back' title='回到 ${esc(srvName(t.sid))} 的 ${esc(t.path)}'>${icon('fileText', 'xs')}<span class='fl-label'>原文</span></button>
+        <span class='res-sum'><b class='mono'>「${esc(t.q)}」</b> <span class='num'>${fmtN(t.count)}</span> 命中 · ${esc(condText(Object.assign({}, t, { ctx: null })))} · 扫描 <span class='num'>${fmtB(t.scanned)}</span> · <span class='num'>${(t.ms / 1000).toFixed(1)}s</span>${t.stopped ? ' · 已停止（部分结果）' : ''}${other ? ` · <span class='res-src'>来自 ${esc(srvName(t.sid))}</span>` : ''}</span>
+        <label class='input-wrap'>${icon('filter', 's')}<input id='rq' placeholder='在 ${fmtN(t.hits.length)} 条结果中筛选' value='${esc(t.rf || '')}' aria-label='在结果中再筛选'>${filt ? `<span class='hint num'>${fmtN(list.length)} 条</span>` : ''}</label>
+        <div class='seg' role='group' aria-label='上下文'>${[...new Set([0, 3, 5, 10, t.ctx0 != null ? t.ctx0 : t.ctx])].sort((x, y) => x - y).map((cv) => [cv, cv ? '±' + cv : '仅命中']).map(([cv, cl]) => `<button data-wb='res-mode' data-v='${cv}' aria-pressed='${t.ctx === cv}' title='${cv ? `每条命中前后各 ${cv} 行，相邻的合并成一段` : '只列命中行'}'>${cl}</button>`).join('')}</div>
+        <span class='num hint' id='res-pos'>${list.length ? t.i + 1 : 0}/${fmtN(list.length)}</span>
+        <button class='icon-btn s' data-wb='res-nav' data-d='-1' aria-label='上一处命中' title='上一处（Shift+F3）'>${icon('arrowUp', 's')}</button>
+        <button class='icon-btn s' data-wb='res-nav' data-d='1' aria-label='下一处命中' title='下一处（F3）'>${icon('arrowDown', 's')}</button>
+        <button class='icon-btn s' data-wb='res-copy' aria-label='复制已显示的 ${n} 条' title='复制已显示的 ${fmtN(n)} 条'>${icon('copy', 's')}</button>
+      </div>
+      <div class='slice-bar'><div class='sl-track' data-wb='res-track' title='命中在文件中的分布，点击选中最近的一处'>${ticks}${curNo != null ? `<span class='sl-win cur' style='left:${((((curNo - 1) * LINE_B) / size) * 100).toFixed(2)}%'></span>` : ''}</div></div>
+      <div class='res-wrap'><div class='log res' id='log' role='listbox' aria-label='检索结果：方向键选择，回车跳回原文' data-sk='${esc(t.id + '#' + t.ctx + '#' + t._k)}'>${body}</div><aside class='res-side' aria-label='命中预览与归并统计'>${resSide(t, list)}</aside></div>`;
+  }
+  /* 选中一条命中：只改选中态和右侧预览，不整页重绘（保证双击、焦点都稳定） */
+  function selectHit(t, k) {
+    const list = listOf(t); if (!list.length) return; t.i = Math.max(0, Math.min(list.length - 1, k));
+    if (t.i >= t.shown || !$(`#log [data-k='${t.i}']`)) { t.shown = Math.max(t.shown, Math.ceil((t.i + 1) / 500) * 500); renderView(); return; }
+    $$('#log.res .hitln').forEach((n) => { const on = +n.dataset.k === t.i; n.setAttribute('aria-selected', String(on)); n.tabIndex = on ? 0 : -1; });
+    const side = $('.res-side'); if (side) side.innerHTML = resSide(t, list);
+    const p = $('#res-pos'); if (p) p.textContent = `${t.i + 1}/${fmtN(list.length)}`;
+    const w = $(`[data-wb='res-track'] .sl-win`); if (w) w.style.left = ((((list[t.i] - 1) * LINE_B) / FSZ(t.path, t.sid)) * 100).toFixed(2) + '%';
+    const n = $(`#log [data-k='${t.i}']`); if (n) n.scrollIntoView({ block: 'nearest' });
+  }
+  const focusSel = () => { const t = curTab(); if (!t) return; const n = $(`#log [data-k='${t.i}']`); if (n) n.focus({ preventScroll: true }); };
+  function jumpTo(path, no, rid) {
+    const r = rid && st.tabs.find((x) => x.id === rid);
+    if (r && r.sid !== st.cur) { pick(r.sid); toast(`已切换到 ${srvName(r.sid)}：这条结果来自该服务器`, 'info'); }
+    let t = st.tabs.find((x) => x.id === 'f:' + path);
+    if (!t) { t = { id: 'f:' + path, kind: 'log', path }; st.tabs.push(t); }
+    st.tab = t.id; st.jump = { path, no }; st.follow = false;
+    st.hn = r ? { path, rid, no, q: r.hlQ, re: r.hlRe, sid: r.sid } : null;
+    renderTabs(); renderTree();
+    loadSlice(t, (no - 1) * LINE_B - sliceLen(t) / 2);
+  }
+  function hitNav(d) {
+    const t = curTab(); if (!t) return;
+    if (t.kind === 'result') { const l = listOf(t); if (!l.length) return; selectHit(t, (t.i + d + l.length) % l.length); return; }
+    const h = st.hn; if (!h || h.path !== t.path || h.sid !== st.cur) return;
+    const r = st.tabs.find((x) => x.id === h.rid); if (!r) return;
+    const l = listOf(r); if (!l.length) return; r.i = (r.i + d + l.length) % l.length; jumpTo(r.path, l[r.i], r.id);
+  }
+
+  /* 文件概览（新增建议）：全文件 ERROR 分布 + 高频异常归并，点击即定位或检索；直方图只占一个 Tab 停靠点，方向键切时段 */
+  function ovHtml(t) {
+    const size = FSZ(t.path); const lines = size / LINE_B; const N = 56;
+    const hs = Array.from({ length: N }, (_, i) => heat((i + .5) / N)); const mx = Math.max(...hs);
+    const rate = hs.reduce((x, y) => x + y, 0) / N;
+    const cur0 = st.ovI != null && st.ovI < N ? st.ovI : hs.indexOf(mx);
+    const days = []; for (let d = 0; d <= 7; d++) days.push(dayLabel(d));
+    const top = [[MSG.error[2], 'No space left on device', .41], [MSG.error[0], '数据库连接超时', .33], [MSG.warn[1], '磁盘使用率', .12], [MSG.warn[0], '慢查询', .08], [MSG.error[1], 'NullPointerException', .04], [MSG.warn[2], 'payment-gw 503', .02]];
+    return `<div class='ovp' data-sug title='新增建议：正式系统没有文件概览，这里展示全文件扫描的统计'>
+      <div><div class='ov-h'><b>ERROR 分布</b><span>${fmtB(size)} · 约 <span class='num'>${fmtN(lines)}</span> 行 · ERROR 约 <span class='num'>${(rate * 100).toFixed(1)}%</span> · 点柱子跳到该时段</span></div>
+        <div class='ov-hist' role='group' aria-label='ERROR 分布：方向键切换时段，回车跳转'>${hs.map((h, i) => { const p = i / N; const d = new Date(T0 + p * SPAN).toISOString(); const lab = `${d.slice(5, 10)} ${d.slice(11, 16)} 起，ERROR 占比 ${(h * 100).toFixed(1)}%`; return `<button data-wb='ov-bar' data-p='${p.toFixed(4)}' tabindex='${i === cur0 ? 0 : -1}' class='${h < .12 ? 'lo' : ''}' style='height:${Math.max(6, (h / mx) * 100).toFixed(0)}%' title='${lab}' aria-label='${lab}，回车跳到该时段'></button>`; }).join('')}</div>
+        <div class='ov-ax num'>${days.map((d) => `<span>${d}</span>`).join('')}</div></div>
+      <div><div class='ov-h'><b>高频异常 Top ${top.length}</b><span>同类消息已归并 · 点击检索全文件</span></div>
+        <div class='ov-top'>${top.map(([m, k, w]) => { const er = MSG.error.includes(m); return `<button data-wb='ov-top' data-q='${esc(k)}'><span class='lv ${er ? 'lv-error' : 'lv-warn'}'>${er ? 'ERROR' : 'WARN'}</span><span class='m mono'>${esc(m)}</span><span class='num hint'>约 ${fmtN(lines * rate * w)}</span></button>`; }).join('')}</div></div>
+    </div>`;
+  }
+
+  /* 行操作：不再悬停冒按钮；右键、点行号或回车出菜单，双击加书签 */
+  function selLine(no) {
+    st.lineSel = no; const ns = $$(`#log .ln[data-wb='line']`);
+    ns.forEach((n) => { const on = +n.dataset.no === no; n.setAttribute('aria-selected', String(on)); n.tabIndex = on ? 0 : -1; });
+    if (no == null && ns[0]) ns[0].tabIndex = 0;
+  }
+  function toggleBm(t, no) {
+    if (!t || t.kind !== 'log') return;
+    const b = bmOf(t.path); if (b.has(no)) { b.delete(no); toast(`已移除书签 · 第 ${no} 行`, 'info'); } else { b.add(no); toast(`已加书签 · 第 ${no} 行`, 'ok'); }
+    renderView();
+  }
+  function ctxDrawer(t, r) {
+    const rs = genSlice(t.path, (r.no - 21) * LINE_B, 41 * LINE_B);
+    drawer({ title: `上下文 · 第 ${r.no} 行`, icon: 'list', html: `<div class='log'>${rs.map((x) => plainRow(x, { short: true, sel: x.no === r.no })).join('')}</div>`, foot: `<button class='btn primary' data-act='go'>${icon('search', 's')}在原文中定位</button>`, onAction: (act, api) => { if (act === 'go') { api.close(); jumpTo(t.path, r.no); } } });
+  }
+  function lineMenu(ln) {
+    const t = curTab(); if (!t || t.kind !== 'log') return;
+    const r = (curLog() || []).find((x) => x.no === +ln.dataset.no); if (!r) return;
+    selLine(r.no);
+    const key = msgKey(r.msg); const has = bmOf(t.path).has(r.no);
+    const back = (fn) => () => { fn(); const n = $(`#log .ln[data-no='${r.no}']`); if (n && !document.querySelector('.drawer, .ov') && document.activeElement === document.body) n.focus({ preventScroll: true }); };
+    menu(ln.querySelector('.no') || ln, [
+      { header: true, label: `第 ${r.no} 行 · ${r.day} ${r.tm}` },
+      { icon: 'search', label: `全文件检索「${key}」`, run: () => startSearch(key, null, true) },
+      { icon: 'list', label: '查看上下文（前后 20 行）', run: () => ctxDrawer(t, r) },
+      { icon: 'terminal', label: '在终端查', run: () => { termToggle(true); $('#term-in').value = `grep -n '${key}' ${t.path} | tail -n 20`; $('#term-in').focus(); } },
+      { icon: 'sparkles', label: '问 AI', run: () => ask(`第 ${r.no} 行：${r.msg}`) },
+      '-',
+      { icon: 'bookmark', label: has ? '移除书签' : '加书签', run: back(() => toggleBm(t, r.no)) },
+      { icon: 'copy', label: '复制此行', run: back(() => SLC.copy(`${r.day} ${r.tm} ${r.lv.toUpperCase()} ${r.msg}`, '日志行')) },
+    ]);
+  }
+
+  root.addEventListener('click', (e) => {
+    const no = e.target.closest(`.ln[data-wb='line'] .no`); if (no) { lineMenu(no.closest('.ln')); return; }
+    const el = e.target.closest('[data-wb]'); if (!el) return;
+    const a = el.dataset.wb; if (!/^(sl-|res-|hn-|ov|bm-|srch-|q-full$)/.test(a)) return;
+    if (el.getAttribute('aria-disabled') === 'true') { toast(el.dataset.reason || '当前不可用', 'info'); return; }
+    const t = curTab(); if (!t) return;
+    switch (a) {
+      case 'sl-jump': loadSlice(t, +el.dataset.p * (FSZ(t.path) - sliceLen(t))); break;
+      case 'sl-prev': loadSlice(t, t.off - sliceLen(t)); break;
+      case 'sl-next': loadSlice(t, t.off + sliceLen(t)); break;
+      case 'ov': st.ov = !st.ov; renderView(); break;
+      case 'ov-bar': st.ovI = [...el.parentElement.children].indexOf(el); loadSlice(t, +el.dataset.p * FSZ(t.path)); break;
+      case 'ov-top': startSearch(el.dataset.q, null, true); break;
+      case 'q-full': startSearch(st.q); break;
+      case 'srch-stop': stopSearch(st.search); break;
+      case 'bm-list': menu(el, [{ header: true, label: '书签' }, ...[...bmOf(t.path)].sort((x, y) => x - y).map((n) => ({ icon: 'bookmark', label: `第 ${n} 行 · ${tmOf(t.path, n).slice(5, 19).replace('T', ' ')}`, run: () => jumpTo(t.path, n) }))]); break;
+      case 'res-back': { if (t.sid !== st.cur) pick(t.sid); const src = st.tabs.find((x) => x.id === 'f:' + t.path); if (src) focusTab(src.id); else openFile(t.path); break; }
+      case 'res-hit': { const k = +el.dataset.k; const side = $('.res-side'); if (side && side.offsetParent) { selectHit(t, k); focusSel(); } else { t.i = k; const n2 = listOf(t)[k]; if (n2 != null) jumpTo(t.path, n2, t.id); } break; }
+      case 'res-open': { const n2 = listOf(t)[t.i]; if (n2 != null) jumpTo(t.path, n2, t.id); break; }
+      case 'res-nav': case 'hn-nav': hitNav(+el.dataset.d); break;
+      case 'res-mode': t.ctx = +el.dataset.v; renderView(); break;
+      case 'res-more': t.shown += 500; renderView(); break;
+      case 'res-copy': { const l = listOf(t).slice(0, Math.min(t.shown, listOf(t).length)); SLC.copy(l.map((x) => { const r = rowOf(t.path, x, t.sid); return `${r.no}:${r.day} ${r.tm} ${r.lv.toUpperCase()} ${r.msg}`; }).join(NL), `${l.length} 条结果`); break; }
+      case 'res-rf-clear': t.rf = ''; t.dayF = null; t.i = 0; renderView(); break;
+      case 'res-fm': t.rf = (t.rf || '').trim() === el.dataset.q ? '' : el.dataset.q; t.i = 0; renderView(); break;
+      case 'res-fd': { const d = +el.dataset.d; t.dayF = t.dayF === d ? null : d; t.i = 0; renderView(); break; }
+      case 'hn-back': if (st.hn) focusTab(st.hn.rid); break;
+      case 'hn-x': st.hn = null; renderView(); break;
+    }
+  });
+  root.addEventListener('contextmenu', (e) => { const ln = e.target.closest(`.ln[data-wb='line']`); if (!ln) return; e.preventDefault(); lineMenu(ln); });
+  root.addEventListener('dblclick', (e) => {
+    const hr = e.target.closest(`[data-wb='res-hit']`);
+    if (hr) { const t = curTab(); if (t && t.kind === 'result') { t.i = +hr.dataset.k; const n2 = listOf(t)[t.i]; if (n2 != null) jumpTo(t.path, n2, t.id); } return; }
+    const ln = e.target.closest(`.ln[data-wb='line']`); if (!ln || e.target.closest('.no')) return; toggleBm(curTab(), +ln.dataset.no);
+  });
+  root.addEventListener('change', (e) => { if (e.target.dataset.wb !== 'sl-size') return; const t = curTab(); if (!t) return; const v = e.target.value; t.len = v === 'auto' ? 'auto' : +v; loadSlice(t, t.off); });
+  /* 切片条拖拽定位：拖动时实时显示目标偏移与时间，松手才读取；被系统取消（pointercancel）时恢复原位，不跳片 */
+  root.addEventListener('pointerdown', (e) => {
+    const tr = e.target.closest(`[data-wb='sl-track'], [data-wb='res-track']`); if (!tr || e.button !== 0 || tr.getAttribute('aria-disabled') === 'true') return;
+    const t = curTab(); if (!t) return;
+    const pAt = (x) => { const b = tr.getBoundingClientRect(); return Math.max(0, Math.min(1, (x - b.left) / b.width)); };
+    if (tr.dataset.wb === 'res-track') { const p = pAt(e.clientX) * FSZ(t.path, t.sid); const l = listOf(t); if (!l.length) return; let k = 0; let best = Infinity; for (let i = 0; i < l.length; i++) { const dd = Math.abs((l[i] - 1) * LINE_B - p); if (dd < best) { best = dd; k = i; } } selectHit(t, k); return; }
+    e.preventDefault(); tr.setPointerCapture(e.pointerId); tr.dataset.drag = '1';
+    const size = FSZ(t.path); const len = sliceLen(t); const w = Math.min(100, (len / size) * 100); const win = tr.querySelector('.sl-win'); const lab = $('#sl-off');
+    const offAt = (x) => Math.round(Math.max(0, Math.min(size - len, pAt(x) * size - len / 2)));
+    const show = (x) => { const o = offAt(x); win.style.left = winLeft((o / size) * 100, w); if (lab) lab.textContent = `定位到 ${fmtN(o)}（${((o / size) * 100).toFixed(1)}%）· ${tmOf(t.path, Math.floor(o / LINE_B) + 1).slice(5, 16).replace('T', ' ')}`; };
+    show(e.clientX);
+    const mv = (ev) => show(ev.clientX);
+    const off = () => { tr.removeEventListener('pointermove', mv); tr.removeEventListener('pointerup', up); tr.removeEventListener('pointercancel', cancel); delete tr.dataset.drag; };
+    const up = (ev) => { off(); st.follow = false; loadSlice(t, offAt(ev.clientX)); };
+    const cancel = () => { off(); renderView(); };
+    tr.addEventListener('pointermove', mv); tr.addEventListener('pointerup', up); tr.addEventListener('pointercancel', cancel);
+  });
+  const rqApply = (inp) => { const t = curTab(); if (!t || t.kind !== 'result') return; t.rf = inp.value; t.i = 0; renderView(); };
+  root.addEventListener('input', (e) => { if (e.target.id === 'rq' && !e.isComposing) rqApply(e.target); });
+  root.addEventListener('compositionend', (e) => { if (e.target.id === 'rq') rqApply(e.target); });
+  root.addEventListener('keydown', (e) => { if (e.target.id === 'lq' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); startSearch(e.target.value); } });
+  /* 输入法组合期间，LIVE 追加不重绘，避免打断拼音 */
+  document.addEventListener('compositionstart', () => { st.ime = true; });
+  document.addEventListener('compositionend', () => { st.ime = false; });
+  /* F3 只在确实可以导航命中时拦截；有弹窗、菜单、抽屉时交还给它们 */
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'F3') return;
+    if ($('.ov, .pop, .menu, .scrim')) return;
+    const t = curTab(); if (!t) return;
+    const ok = t.kind === 'result' ? listOf(t).length > 0 : !!(st.hn && st.hn.path === t.path && st.hn.sid === st.cur);
+    if (!ok) return;
+    e.preventDefault(); hitNav(e.shiftKey ? -1 : 1);
+    if (t.kind === 'result' && document.activeElement && document.activeElement.closest && document.activeElement.closest('#log')) focusSel();
+  });
+  /* 键盘可达：结果列表、原文行、切片滑轨、概览直方图、文件树、页签 */
+  root.addEventListener('keydown', (e) => {
+    if (e.isComposing || !e.target.closest) return;
+    const t = curTab();
+    if (e.target.closest('#log.res') && t && t.kind === 'result') {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hitNav(e.key === 'ArrowDown' ? 1 : -1); focusSel(); return; }
+      if (e.key === 'Enter') { e.preventDefault(); const n2 = listOf(t)[t.i]; if (n2 != null) jumpTo(t.path, n2, t.id); return; }
+      return;
+    }
+    const lg = e.target.closest(`#log .ln[data-wb='line']`);
+    if (lg) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const sib = e.key === 'ArrowDown' ? lg.nextElementSibling : lg.previousElementSibling; if (sib && sib.matches(`.ln[data-wb='line']`)) { selLine(+sib.dataset.no); sib.focus(); } return; }
+      if (e.key === 'Enter' || e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); lineMenu(lg); return; }
+      return;
+    }
+    const tr = e.target.closest(`[data-wb='sl-track']`);
+    if (tr && t && t.kind === 'log') {
+      if (tr.getAttribute('aria-disabled') === 'true') return;
+      const len = sliceLen(t); const size = FSZ(t.path); const m = { ArrowLeft: -len, ArrowUp: -len, ArrowRight: len, ArrowDown: len, PageUp: -size / 10, PageDown: size / 10 };
+      if (e.key in m) { e.preventDefault(); loadSlice(t, t.off + m[e.key]); } else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); loadSlice(t, e.key === 'Home' ? 0 : size); }
+      return;
+    }
+    const ob = e.target.closest('.ov-hist button');
+    if (ob && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+      e.preventDefault(); const bs = [...ob.parentElement.children]; let i = bs.indexOf(ob);
+      i = e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : Math.max(0, Math.min(bs.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)));
+      bs.forEach((b, k) => { b.tabIndex = k === i ? 0 : -1; }); st.ovI = i; bs[i].focus(); return;
+    }
+    const nd = e.target.closest('#tree .node');
+    if (nd) {
+      const ns = [...$$('#tree .node')]; const i = ns.indexOf(nd);
+      const mv = (j) => { const n2 = ns[j]; if (!n2) return; ns.forEach((x) => { x.tabIndex = -1; }); n2.tabIndex = 0; n2.focus(); };
+      if (e.key === 'ArrowDown') { e.preventDefault(); mv(i + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); mv(i - 1); }
+      else if (e.key === 'Home') { e.preventDefault(); mv(0); }
+      else if (e.key === 'End') { e.preventDefault(); mv(ns.length - 1); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nd.click(); }
+      else if (e.key === 'ArrowRight' && nd.getAttribute('aria-expanded') === 'false') { e.preventDefault(); nd.click(); }
+      else if (e.key === 'ArrowLeft' && nd.getAttribute('aria-expanded') === 'true') { e.preventDefault(); nd.click(); }
+      return;
+    }
+    const tb = e.target.closest('#tabs .tab');
+    if (tb && e.target === tb) {
+      const ts = [...$$('#tabs .tab')]; const i = ts.indexOf(tb);
+      const go = (id) => { const f = $(`#tabs .tab[data-id='${CSS.escape(id)}']`); if (f) f.focus(); };
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n2 = ts[(i + (e.key === 'ArrowRight' ? 1 : ts.length - 1)) % ts.length]; focusTab(n2.dataset.id); go(n2.dataset.id); }
+      else if (e.key === 'Delete') { e.preventDefault(); closeTab(tb.dataset.id); if (st.tab) go(st.tab); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); focusTab(tb.dataset.id); go(tb.dataset.id); }
+    }
+  });
+
+  /* 多窗格实时面板（对齐正式系统 MultiLivePanel）：勾选已打开的会话 → 开始实时（N 窗格）；运行中可移除 / 重试 / 停止全部 */
+  function livePanel(anchor) {
+    const path = splitPath();
+    const pick = new Set(S.filter(usable).map((x) => x.id).filter((id) => id === st.cur || st.sel.has(id)));
+    const p = pop(anchor, ''); p.classList.add('rec-pop');
+    const draw = () => {
+      if (st.split) {
+        p.innerHTML = `<div class='row'><b class='grow'>多窗格实时</b><span class='hint'>每会话一条独立 tail · 关闭面板后台继续</span></div>`
+          + st.split.map((id) => { const x = S.find((y) => y.id === id); const ok = usable(x); return `<div class='rp-row'><span class='dot ${ok ? 'ok pulse' : dotOf(x)}'></span><b>${esc(x.name)}</b>${ok ? '' : `<button class='btn ghost s' data-lp='retry' data-id='${id}'>重试</button>`}<button class='icon-btn s' data-lp='rm' data-id='${id}' aria-label='移除该窗格'>${icon('x', 'xs')}</button><span class='mono hint rp-path'>${esc(x.host)} · ${esc(ok ? path : why(x))}</span></div>`; }).join('')
+          + `<div class='row'><span class='grow'></span><button class='btn s danger' data-lp='stop'>${icon('square', 'xs')}停止全部</button></div>`;
+        return;
+      }
+      const n = pick.size;
+      p.innerHTML = `<div class='row'><b class='grow'>多窗格实时</b><span class='hint mono'>${esc(path.split('/').pop())}</span></div>`
+        + S.map((x) => `<label class='rp-row rp-pick'><input type='checkbox' data-lp='chk' data-id='${x.id}' ${pick.has(x.id) ? 'checked' : ''} aria-label='加入 ${esc(x.name)}'><span class='dot ${dotOf(x)}'></span><b>${esc(x.name)}</b><span class='hint num'>${esc(stText(x))}</span><span class='mono hint rp-path'>${esc(x.host)} · ${esc(path)}</span></label>`).join('')
+        + `<div class='row'><span class='hint grow'>${n < 2 ? `批量实时至少选 2 台（当前 ${n} 台）· 单节点用工具栏 LIVE` : '未连接的会话直接开：连不上会在窗格内标错可重试'}</span><button class='btn s primary' data-lp='start' ${n < 2 ? 'disabled' : ''}>开始实时（${Math.min(n, 4)} 窗格）</button></div>`;
+    };
+    draw();
+    p.addEventListener('change', (e) => { const c = e.target.closest(`[data-lp='chk']`); if (!c) return; if (c.checked) pick.add(c.dataset.id); else pick.delete(c.dataset.id); draw(); });
+    p.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-lp]'); if (!b || b.dataset.lp === 'chk') return;
+      e.stopPropagation();
+      const k = b.dataset.lp; const id = b.dataset.id;
+      if (k === 'start') { if (pick.size > 4) toast('最多 4 个窗格，已取前 4 台', 'info'); st.split = [...pick].slice(0, 4); st.follow = true; renderView(); draw(); }
+      else if (k === 'stop') { st.split = null; renderView(); toast('已停止多窗格实时', 'ok'); draw(); }
+      else if (k === 'rm') { st.split = st.split.filter((x) => x !== id); if (st.split.length < 2) { st.split = null; toast('窗格不足 2 个，已停止多窗格实时', 'info'); } renderView(); draw(); }
+      else if (k === 'retry') { const x = S.find((y) => y.id === id); if (x) reconnect(x); setTimeout(() => { if (p.isConnected) draw(); }, 1300); }
+    });
+  }
+
+  root.addEventListener('input', (e) => {
+    if (e.target.id !== 'lq' || e.isComposing) return;
+    applyQ(e.target);
+  });
+  root.addEventListener('compositionend', (e) => { if (e.target.id === 'lq') applyQ(e.target); });
+  root.addEventListener('keydown', (e) => {
+    if (e.target.id !== 'term-in') return;
+    if (e.key === 'Enter' && !e.isComposing) { const v = e.target.value; e.target.value = ''; runCmd(v); }
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); st.hi = Math.max(-1, Math.min(st.hist.length - 1, st.hi + (e.key === 'ArrowUp' ? 1 : -1))); e.target.value = st.hist[st.hi] || ''; }
+  });
+  /* 捕获阶段拦下壳层的整页跳转快捷键，改成单页内动作 */
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      /* 只关最上层；最上层若是壳层的确认框 / 菜单 / 抽屉，交给壳层处理 */
+      const layers = [...$$('.ov, .pop, .menu, [data-overlay]')]; const top = layers[layers.length - 1];
+      if (top && !top.matches('.menu, [data-overlay]')) { e.preventDefault(); e.stopImmediatePropagation(); top.remove(); }
+      if (top) return;
+    }
+    if (!(e.metaKey || e.ctrlKey)) return;
+    const k = e.key.toLowerCase();
+    const map = { k: () => palette(), b: sideToggle, j: () => termToggle(), ',': settings, w: () => { if (st.tab) closeTab(st.tab); } };
+    const ft = curTab(); if (ft && ft.kind === 'file' && ft.ed && !document.querySelector("[data-overlay], .ov")) Object.assign(map, { s: () => saveFile(ft), f: () => ft.ed.openSearch(), '=': () => edZoom(1), '+': () => edZoom(1), '-': () => edZoom(-1), '0': () => edZoom(0) });
+    if (k.length === 1 && k >= '1' && k <= '9') map[k] = () => { const t = st.tabs[+k - 1]; if (t) focusTab(t.id); };
+    if (map[k]) { e.preventDefault(); e.stopImmediatePropagation(); map[k](); }
+  }, true);
+
+  /* 不调用 mount，壳层计时器不跑：会话保留倒计时与实时跟随由工作台每秒推进 */
+  let tick = 0;
+  setInterval(() => {
+    tick += 1;
+    S.forEach((s) => {
+      if (s.state !== 'hold' || !(s.hold > 0)) return;
+      s.hold -= 1;
+      if (s.hold <= 0) { s.state = 'err'; if (s.id === st.cur) { toast(`${s.name} 会话已过期`, 'err', { action: { label: '重连', run: () => reconnect(s) } }); renderView(); renderTree(); renderTerm(); } }
+    });
+    tickSrv(); if (!usable(cur())) renderStatus();
+    const t = curTab();
+    if (tick % 3 === 0 && st.follow && !st.q && !st.ime && usable(cur()) && t && t.kind === 'log' && t.off != null && atEnd(t) && st.loading !== t.id) {
+      /* LIVE：文件真实增长若干行，切片跟到新的文件尾；新行和旧行一样可按行号重读、可加书签 */
+      SZ[fk(t.path)] = FSZ(t.path) + (1 + Math.floor(Math.random() * 3)) * LINE_B;
+      t.off = Math.max(0, FSZ(t.path) - sliceLen(t)); t.hitCache = true; t.lat = 0;
+      renderView();
+    }
+    /* 并排模式：每栏各自追加新行 */
+    if (st.split && tick % 3 === 0 && st.follow && !st.q) {
+      const path = splitPath();
+      st.split.forEach((id) => { const s = S.find((x) => x.id === id); const l = logs['split:' + id + path]; if (!l || !usable(s)) return; const r = Math.random(); const lv = r < .1 ? 'error' : r < .25 ? 'warn' : 'info'; const m = MSG[lv]; l.push({ no: (l.length ? l[l.length - 1].no : 0) + 1, lv, tm: new Date().toISOString().slice(11, 23), msg: m[Math.floor(Math.random() * m.length)] }); });
+      const a = document.activeElement; if (!(a && a.closest && a.closest('.log-bar'))) renderView();
+    }
+    /* 录制计时只改按钮里的数字，不重建检索栏（避免打断输入法） */
+    /* 批量录制在各节点后台进行：不论当前看哪个页签，每台各自累计行数 */
+    if (st.rec) {
+      if (tick % 3 === 0) { st.rec.targets.forEach((x) => { const s2 = S.find((y) => y.id === x.sid); if (x.ok && usable(s2)) x.lines += 1 + Math.floor(Math.random() * 3); }); SLC.updateTask(st.rec.task, { sub: `${recTotal(st.rec)} 行` }); }
+      const n = $(`[data-wb='rec'] .num`); if (n) n.textContent = recTime();
+    }
+  }, 1000);
+
+  function renderAll() { renderSrv(); renderTree(); renderTabs(); renderView(); renderTerm(); renderStatus(); }
+  /* 侧栏状态随宽度跨越 720px 归位：窄屏默认收起为浮层，宽屏恢复用户偏好 */
+  let narrow = null;
+  const syncSide = () => {
+    const n = root.offsetWidth <= 900; if (n === narrow) return; narrow = n;
+    root.dataset.side = n ? 'auto' : (ss.get('side', true) === false ? 'off' : 'on');
+  };
+  syncSide();
+  /* 抽屉停靠：主区扣掉 420px 后仍有 ≥560px 就推挤让位（不遮挡日志），否则覆盖 */
+  const DOCK_W = 420; const MAIN_MIN = 560;
+  /* 底部面板高度：默认贴合内容，上限是「日志区至少留 LOG_MIN」；用户拖过就以拖的高度为上限（内容更少时仍贴合内容，不留空白） */
+  const DOCK_MIN = 140; const LOG_MIN = 160;
+  const dockEl = () => document.querySelector(`[data-overlay='drawer']`);
+  let dockUser = +ss.get('dockH', 0) || 0;
+  function dockMax() {
+    const hh = (sel) => { const n = $(sel); return n ? n.offsetHeight : 0; };
+    const avail = root.offsetHeight - hh('.wb-top') - hh('#status');
+    const chrome = (root.offsetWidth <= 900 ? hh('.side') : 0) + hh('#tabs') + hh('#view .log-bar') + hh('.cond-strip') + hh('#srch') + hh('.ovp') + hh('#view .slice-bar');
+    return Math.max(DOCK_MIN, avail - chrome - LOG_MIN);
+  }
+  function fitDock() {
+    const h = document.documentElement; const d = dockEl();
+    if (h.dataset.dock !== 'over' || !d) return;
+    d.style.height = 'auto'; const nat = d.offsetHeight; d.style.height = '';
+    const want = dockUser ? Math.min(dockUser, nat) : nat;
+    h.style.setProperty('--dock-h', Math.round(Math.max(DOCK_MIN, Math.min(want, dockMax()))) + 'px');
+  }
+  /* 面板内容变化（如批量结果出来）时重新贴合高度 */
+  let dockMO = null; let dockWatched = null;
+  function watchDock() {
+    const d = dockEl(); if (d === dockWatched) return;
+    if (dockMO) dockMO.disconnect(); dockMO = null; dockWatched = d;
+    if (d) { dockMO = new MutationObserver(() => fitDock()); dockMO.observe(d, { childList: true, subtree: true, characterData: true }); }
+  }
+  const grip = document.createElement('div'); grip.className = 'dock-grip'; grip.tabIndex = 0;
+  grip.setAttribute('role', 'separator'); grip.setAttribute('aria-orientation', 'horizontal'); grip.setAttribute('aria-label', '调整面板高度：方向键调高矮，双击贴合内容'); grip.title = '拖动调整高度 · 双击贴合内容';
+  document.body.append(grip);
+  const saveUser = () => ss.set('dockH', dockUser);
+  grip.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return; e.preventDefault(); grip.setPointerCapture(e.pointerId); grip.dataset.drag = '1';
+    const sb = $('#status').getBoundingClientRect().top;
+    const mv = (ev) => { dockUser = Math.max(DOCK_MIN, Math.round(sb - ev.clientY)); fitDock(); };
+    const up = () => { grip.removeEventListener('pointermove', mv); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); delete grip.dataset.drag; saveUser(); };
+    grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+  });
+  grip.addEventListener('dblclick', () => { dockUser = 0; saveUser(); fitDock(); });
+  grip.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault();
+    const d = dockEl(); const cur0 = d ? d.offsetHeight : 320; dockUser = Math.max(DOCK_MIN, cur0 + (e.key === 'ArrowUp' ? 32 : -32)); saveUser(); fitDock();
+  });
+  const syncDock = () => {
+    const open = !!document.querySelector(`[data-overlay='drawer']`);
+    if (open && !st.dockWas && root.offsetWidth <= 900 && root.dataset.side === 'open') root.dataset.side = 'auto';
+    st.dockWas = open;
+    const side = $('.side'); const sideW = root.dataset.side === 'on' && side ? side.offsetWidth : 0;
+    /* 中等宽度：侧栏让位后够推挤，就临时收起侧栏（抽屉关闭后恢复），不让抽屉盖住日志 */
+    if (open && sideW && root.offsetWidth - sideW - DOCK_W < MAIN_MIN && root.offsetWidth - DOCK_W >= MAIN_MIN) { st.sideLent = true; root.dataset.side = 'off'; return; }
+    if (!open && st.sideLent) { st.sideLent = false; if (root.dataset.side === 'off' && root.offsetWidth > 900) { root.dataset.side = 'on'; return; } }
+    const mode = !open ? '' : root.offsetWidth - sideW - DOCK_W >= MAIN_MIN ? 'push' : 'over';
+    const h = document.documentElement;
+    if ((h.dataset.dock || '') !== mode) { if (mode) h.dataset.dock = mode; else delete h.dataset.dock; }
+    watchDock(); fitDock();
+  };
+  new MutationObserver(syncDock).observe(document.body, { childList: true });
+  new MutationObserver(syncDock).observe(root, { attributes: true, attributeFilter: ['data-side'] });
+  new ResizeObserver(() => { syncSide(); syncDock(); }).observe(root);
+  if (ss.get('term', false)) root.dataset.term = 'on';
+  syncTheme();
+  /* 主题无论从哪里改（按钮 / 设置弹窗 / ⌘K / 其他调用），图标都跟着同步 */
+  document.addEventListener('slc:prefs', (e) => { if (e.detail && e.detail.k === 'theme') syncTheme(); });
+  renderAll();
+})();
+</script>
+</body>
+</html>

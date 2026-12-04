@@ -5,6 +5,7 @@ const path = require("path");
 const http = require("http");
 const crypto = require("crypto");
 const { pathToFileURL } = require("url");
+const { load: parseYaml } = require("js-yaml");
 
 if (app && app.setName) app.setName("日志控制台");
 
@@ -200,6 +201,25 @@ function getExtensionDistDir() {
   return app.isPackaged
     ? path.join(process.resourcesPath, "extension", "dist")
     : path.join(__dirname, "..", "extension", "dist");
+}
+
+// The development build has a different file:// origin from the installed app.
+// Keep its AI settings available without asking for the key again. The value is
+// transferred inside Electron and is never written to a log or the main process disk.
+async function restoreDevelopmentAIConfig() {
+  if (app.isPackaged || process.platform !== "darwin") return null;
+  const installedEntry = "/Applications/SLC.app/Contents/Resources/extension/dist/index.html";
+  if (!fs.existsSync(installedEntry)) return null;
+  const source = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, nodeIntegration: false } });
+  try {
+    await source.loadFile(installedEntry);
+    return await source.webContents.executeJavaScript('localStorage.getItem("server-log-console:ai-config")');
+  } catch (error) {
+    probe(`development AI config restore unavailable: ${error && error.message ? error.message : String(error)}`);
+    return null;
+  } finally {
+    source.destroy();
+  }
 }
 
 /**
@@ -413,6 +433,7 @@ let desktopUpdateUrl = resolveDesktopUpdateUrl();
 const BUNDLED_RELEASE_NOTES = readBundledReleaseNotes();
 let desktopUpdateState = buildInitialDesktopUpdateState();
 let desktopUpdaterConfigured = false;
+let desktopUpdateChecking = false;
 
 configureDesktopUpdater();
 registerDesktopUpdateIpc();
@@ -544,15 +565,19 @@ function registerDesktopUpdateIpc() {
   ipcMain.handle("slc:update:get-state", () => buildDesktopUpdateSnapshot());
   ipcMain.handle("slc:update:check", async () => {
     if (!isDesktopUpdateSupported()) return buildDesktopUpdateSnapshot();
+    if (desktopUpdateChecking || desktopUpdateState.status === "downloading" || desktopUpdateState.status === "ready") return buildDesktopUpdateSnapshot();
+    desktopUpdateChecking = true;
     try {
       await autoUpdater.checkForUpdates();
     } catch (error) {
       settleDesktopUpdateFailure(error, "check");
+    } finally {
+      desktopUpdateChecking = false;
     }
     return buildDesktopUpdateSnapshot();
   });
   ipcMain.handle("slc:update:download", async () => {
-    if (desktopUpdateState.status !== "available") return buildDesktopUpdateSnapshot();
+    if (desktopUpdateChecking || desktopUpdateState.status !== "available") return buildDesktopUpdateSnapshot();
     updateDesktopUpdateState({ status: "downloading", error: null, progress: { percent: 0, transferred: 0, total: 0, bytesPerSecond: 0 } });
     try {
       await autoUpdater.downloadUpdate();
@@ -574,6 +599,8 @@ function registerDesktopUpdateIpc() {
         autoUpdater.quitAndInstall(false, true);
       } catch (error) {
         probe(`quitAndInstall failed ${error && error.stack ? error.stack : String(error)}`);
+        isQuitting = false;
+        updateDesktopUpdateState({ status: "error", error: readableDesktopUpdateError(error) });
       }
     });
     return buildDesktopUpdateSnapshot();
@@ -581,20 +608,77 @@ function registerDesktopUpdateIpc() {
   // 设置中心编辑更新源：立即热切换 feed 并持久化到 userData；清空 = 恢复出厂内置链路
   ipcMain.handle("slc:update:set-source", (_event, rawUrl) => {
     const url = typeof rawUrl === "string" ? rawUrl.trim() : "";
-    if (url && !/^https?:\/\//i.test(url)) return buildDesktopUpdateSnapshot();
-    if (desktopUpdateState.status === "downloading" || desktopUpdateState.status === "ready") {
-      return buildDesktopUpdateSnapshot();
+    if (url && !isValidDesktopUpdateUrl(url)) throw new Error("更新源地址无效");
+    if (desktopUpdateChecking || desktopUpdateState.status === "downloading" || desktopUpdateState.status === "ready") throw new Error("更新正在进行，请稍后修改更新源");
+    const nextUrl = url || resolveBundledDesktopUpdateUrl();
+    if (!nextUrl) throw new Error("未配置内置更新源");
+    if (autoUpdater) {
+      if (!desktopUpdateUrl) ensureDesktopUpdaterConfig(nextUrl);
+      autoUpdater.setFeedURL({ provider: "generic", url: nextUrl, channel: "latest" });
     }
-    desktopUpdateUrl = url;
-    persistUpdateSourceOverride(url);
-    if (url && autoUpdater) {
-      ensureDesktopUpdaterConfig();
-      autoUpdater.setFeedURL({ provider: "generic", url, channel: "latest" });
+    try {
+      persistUpdateSourceOverride(url);
+    } catch (error) {
+      if (autoUpdater) autoUpdater.setFeedURL({ provider: "generic", url: desktopUpdateUrl, channel: "latest" });
+      throw error;
     }
+    desktopUpdateUrl = nextUrl;
     desktopUpdateState = buildInitialDesktopUpdateState();
     updateDesktopUpdateState({});
     return buildDesktopUpdateSnapshot();
   });
+  ipcMain.handle("slc:update:test-source", async (_event, rawUrl) => {
+    const url = typeof rawUrl === "string" ? rawUrl.trim() : "";
+    if (!isValidDesktopUpdateUrl(url)) throw new Error("更新源地址无效");
+    const manifestName = process.platform === "darwin" ? "latest-mac.yml" : process.platform === "win32" ? "latest.yml" : `latest-linux${process.arch === "x64" ? "" : `-${process.arch}`}.yml`;
+    const manifestUrl = new URL(manifestName, `${url.replace(/\/+$/, "")}/`);
+    const response = await fetch(manifestUrl, { signal: AbortSignal.timeout(10000), cache: "no-store" });
+    if (!response.ok) throw new Error(`更新清单 HTTP ${response.status}`);
+    if (Number(response.headers.get("content-length")) > 1024 * 1024) throw new Error("更新清单过大");
+    const text = await response.text();
+    if (text.length > 1024 * 1024) throw new Error("更新清单过大");
+    let manifest;
+    try {
+      manifest = parseYaml(text);
+    } catch {
+      throw new Error("更新清单格式错误");
+    }
+    const files = Array.isArray(manifest?.files) && manifest.files.length ? manifest.files : manifest?.path ? [{ url: manifest.path, sha512: manifest.sha512 }] : [];
+    const extension = process.platform === "darwin" ? ".zip" : process.platform === "win32" ? ".exe" : ".AppImage";
+    let packages = files.filter((file) => typeof file?.url === "string" && file.url.toLowerCase().split("?")[0].endsWith(extension.toLowerCase()));
+    if (process.platform === "darwin") {
+      const arm64 = process.arch === "arm64";
+      if (arm64 && packages.some((file) => /arm64/i.test(file.url))) packages = packages.filter((file) => /arm64/i.test(file.url));
+      else packages = packages.filter((file) => !/arm64/i.test(file.url));
+    }
+    const selected = packages.find((file) => file.url.includes(process.arch)) || packages[0];
+    if (typeof manifest?.version !== "string" || !selected || typeof selected.sha512 !== "string" || !selected.sha512.trim()) {
+      throw new Error("当前平台更新清单缺少版本、安装包或 SHA-512 校验值");
+    }
+    const packageUrl = new URL(selected.url, manifestUrl);
+    if (!isValidDesktopUpdatePackageUrl(packageUrl)) throw new Error("下载包地址无效");
+    let packageResponse = await fetch(packageUrl, { method: "HEAD", signal: AbortSignal.timeout(10000), cache: "no-store" });
+    if (packageResponse.status === 405 || packageResponse.status === 501) {
+      packageResponse = await fetch(packageUrl, { headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(10000), cache: "no-store" });
+      await packageResponse.body?.cancel();
+    }
+    if (!packageResponse.ok) throw new Error(`下载包 HTTP ${packageResponse.status}`);
+    return { version: manifest.version };
+  });
+}
+
+function isValidDesktopUpdatePackageUrl(url) {
+  return (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.hostname) && !url.username && !url.password;
+}
+
+function isValidDesktopUpdateUrl(value) {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.hostname)
+      && !url.username && !url.password && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
 }
 
 function readUpdateSourceOverride() {
@@ -618,6 +702,7 @@ function persistUpdateSourceOverride(url) {
     }
   } catch (error) {
     probe(`persist update-source failed ${error && error.stack ? error.stack : String(error)}`);
+    throw new Error("更新源保存失败");
   }
 }
 
@@ -632,7 +717,7 @@ function settleDesktopUpdateFailure(error, operation) {
   updateDesktopUpdateState({ status: "error", error: message, progress: null });
 }
 
-function ensureDesktopUpdaterConfig() {
+function ensureDesktopUpdaterConfig(updateUrl = desktopUpdateUrl) {
   const packagedConfigPath = path.join(process.resourcesPath, "app-update.yml");
   if (fs.existsSync(packagedConfigPath)) {
     autoUpdater.updateConfigPath = packagedConfigPath;
@@ -643,7 +728,7 @@ function ensureDesktopUpdaterConfig() {
   const fallbackConfigPath = path.join(app.getPath("userData"), "app-update.yml");
   const fallbackConfig = [
     "provider: generic",
-    `url: ${JSON.stringify(desktopUpdateUrl)}`,
+    `url: ${JSON.stringify(updateUrl)}`,
     "updaterCacheDirName: slc-updater",
     "",
   ].join("\n");
@@ -659,6 +744,10 @@ function resolveDesktopUpdateUrl() {
   const overrideUrl = readUpdateSourceOverride();
   if (overrideUrl) return overrideUrl;
 
+  return resolveBundledDesktopUpdateUrl();
+}
+
+function resolveBundledDesktopUpdateUrl() {
   const envUrl = process.env.SLC_UPDATE_URL?.trim();
   if (envUrl) return envUrl;
 
@@ -672,6 +761,12 @@ function resolveDesktopUpdateUrl() {
     const url = readDesktopUpdateUrlFile(file);
     if (url) return url;
   }
+  // 开发运行不执行 prepare-update-config；此时以应用声明的发布地址作为内置源。
+  // 打包资源缺失或配置为空时也保持「恢复内置地址」可用。
+  try {
+    const publish = require("./package.json").build?.publish;
+    if (publish?.provider === "generic" && isValidDesktopUpdateUrl(publish.url)) return publish.url;
+  } catch { /* 元数据缺失时维持原有无更新源状态 */ }
   return "";
 }
 
@@ -1531,15 +1626,34 @@ function createTray() {
   tray.on("click", () => showMainWindow());
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   probe("whenReady");
   buildMenu();
   probe("buildMenu done");
   createTray();
   probe("createTray done");
 
+  const installedAIConfig = await restoreDevelopmentAIConfig();
+
   // 1. Show UI instantly from local file (no server dependency)
   createWindow();
+  if (installedAIConfig && mainWindow) {
+    const target = mainWindow;
+    target.webContents.once("did-finish-load", async () => {
+      if (target.isDestroyed()) return;
+      try {
+        const copied = await target.webContents.executeJavaScript(`(() => {
+          const key = "server-log-console:ai-config";
+          if (localStorage.getItem(key)) return false;
+          localStorage.setItem(key, ${JSON.stringify(installedAIConfig)});
+          return true;
+        })()`);
+        if (copied && !target.isDestroyed()) target.webContents.reload();
+      } catch (error) {
+        probe(`development AI config import failed: ${error && error.message ? error.message : String(error)}`);
+      }
+    });
+  }
   probe("createWindow done");
 
   // 2. Start gateway in background — frontend's health check auto-connects when ready

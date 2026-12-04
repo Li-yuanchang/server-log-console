@@ -1,0 +1,1080 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文件 · Server Log Console</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <style>
+  @layer features {
+    /* ── 主舞台骨架 ── */
+    .fx-top { gap: var(--sp-2); }
+    .fx-msg { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); background: var(--surface); border-bottom: 1px solid var(--line); flex: none; }
+    .fx-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .fx-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--surface); display: flex; flex-direction: column; }
+    .fx-foot { display: flex; align-items: center; gap: var(--sp-3); height: 28px; padding: 0 var(--sp-3); border-top: 1px solid var(--line); background: var(--surface); font-size: var(--fs-xs); color: var(--ink-3); flex: none; white-space: nowrap; overflow: hidden; }
+    .fx-foot .grow { flex: 1; }
+    .fx-filter { width: 200px; }
+
+    /* ── 面包屑（点击空白进入编辑态）── */
+    .crumbs { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; height: var(--h-ctl); padding: 0 var(--sp-1); border: 1px solid transparent; border-radius: var(--r-m); cursor: text; overflow: hidden; }
+    .crumbs:hover { border-color: var(--line); background: var(--surface-2); }
+    .crumb { height: var(--h-ctl-s); padding: 0 var(--sp-1); border-radius: var(--r-s); color: var(--ink-2); font-family: var(--font-mono); font-size: var(--fs-s); white-space: nowrap; cursor: pointer; }
+    .crumb:hover { background: var(--surface-3); color: var(--ink); }
+    .crumb:last-of-type { color: var(--ink); font-weight: var(--fw-m); }
+    .crumb-sep { color: var(--ink-4); flex: none; }
+    .crumb-edit { flex: 1; min-width: 0; }
+    .crumb-edit .input { font-family: var(--font-mono); font-size: var(--fs-s); }
+
+    /* ── 文件表 ── */
+    .ftable { user-select: none; }
+    .ftable tbody tr { cursor: default; }
+    .ftable td.c-name { width: 100%; max-width: 0; }
+    .ftable .fname { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+    .ftable .fname .lbl { overflow: hidden; text-overflow: ellipsis; }
+    .ftable .ic { color: var(--ink-3); }
+    .ftable .ic.dir { color: var(--accent); }
+    .ftable .ic.arc { color: var(--warn); }
+    .ftable .ic.cfg { color: var(--info); }
+    .ftable .c-size { text-align: right; }
+    .ftable .c-mtime, .ftable .c-size { color: var(--ink-3); }
+    .ftable .c-perm { color: var(--ink-3); font-family: var(--font-mono); font-size: var(--fs-s); }
+    .ftable th .sort { display: inline-flex; align-items: center; gap: 2px; color: inherit; font: inherit; }
+    .ftable th .sort:hover { color: var(--ink); }
+    .ftable th[aria-sort] .sort { color: var(--ink); }
+    .ftable tr[data-denied='true'] .lbl { color: var(--ink-4); }
+    .ftable tr.is-new td { animation: row-flash 1.4s var(--ease); }
+    @keyframes row-flash { from { background: var(--accent-soft-2); } }
+    .row-prog { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: var(--sp-2); font-size: var(--fs-xs); color: var(--ink-3); }
+    .row-prog .progress { width: 96px; }
+    .rename-input { height: var(--h-ctl-s); font-family: var(--font-mono); font-size: var(--fs-s); }
+    .tag-0b { font-size: var(--fs-xs); }
+
+    /* ── 压缩包浏览提示条 ── */
+    .archive-bar { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); background: var(--info-soft); color: var(--ink-2); font-size: var(--fs-s); border-bottom: 1px solid var(--line); flex: none; }
+
+    /* ── 批量操作条 ── */
+    .batchbar { position: absolute; z-index: 5; left: 50%; bottom: var(--sp-4); transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-l); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-pop); white-space: nowrap; animation: pop-in var(--dur) var(--ease); }
+    .batchbar .count { font-weight: var(--fw-s); margin-right: var(--sp-2); }
+
+    /* ── 拖拽投放遮罩（不吃指针事件，由 document 级计数控制显隐）── */
+    .fx-drop { position: absolute; z-index: 6; inset: var(--sp-2); display: grid; place-content: center; justify-items: center; gap: var(--sp-2); border: 2px dashed var(--accent-line); border-radius: var(--r-l); background: color-mix(in srgb, var(--surface) 90%, transparent); color: var(--accent); pointer-events: none; animation: fade-in var(--dur-fast); }
+    .fx-drop b { font-size: var(--fs-l); color: var(--ink); }
+    .fx-drop .mono { color: var(--ink-2); }
+
+    /* ── 上下文面板：目录树 / 路径列表 ── */
+    .tree { display: flex; flex-direction: column; gap: 1px; }
+    .tree-row { display: flex; align-items: center; gap: var(--sp-1); height: 26px; padding-left: calc(var(--depth, 0) * 14px + 2px); padding-right: var(--sp-1); border-radius: var(--r-s); color: var(--ink-2); cursor: pointer; white-space: nowrap; font-size: var(--fs-s); }
+    .tree-row:hover { background: var(--surface-2); color: var(--ink); }
+    .tree-row[aria-current='true'] { background: var(--accent-soft); color: var(--ink); font-weight: var(--fw-m); }
+    .tree-row .tw { display: inline-grid; place-items: center; width: 14px; color: var(--ink-4); transition: transform var(--dur-fast); flex: none; }
+    .tree-row[aria-expanded='true'] .tw { transform: rotate(90deg); }
+    .tree-row .tw.leaf { visibility: hidden; }
+    .tree-row .fi { color: var(--accent); }
+    .tree-row .lbl { overflow: hidden; text-overflow: ellipsis; }
+    .tree-row[aria-disabled='true'] { color: var(--ink-4); cursor: not-allowed; }
+    .tree-row[aria-disabled='true'] .fi { color: var(--ink-4); }
+    .tree-skel { height: 10px; margin: 8px 0 8px calc(var(--depth, 0) * 14px + 22px); width: 55%; }
+    .ctx-section > h3 .act { margin-left: auto; }
+    .plist { display: flex; flex-direction: column; gap: 1px; }
+    .plist .list-item { min-height: 28px; font-size: var(--fs-s); }
+    .plist .p { flex: 1; min-width: 0; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .plist .x { opacity: 0; }
+    .plist .list-item:hover .x { opacity: 1; }
+    .plist-empty { font-size: var(--fs-xs); color: var(--ink-4); padding: var(--sp-1) var(--sp-2); }
+
+    /* ── 检查器：配置编辑 / 文件详情 ── */
+    .cfg-meta { display: flex; flex-wrap: wrap; gap: var(--sp-2); font-size: var(--fs-xs); color: var(--ink-3); }
+    .cfg-editor { flex: 1; min-height: 380px; font-family: var(--font-mono); font-size: var(--fs-mono); line-height: var(--lh-mono); white-space: pre; tab-size: 2; overflow: auto; }
+    .dirty { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--warn); font-size: var(--fs-xs); }
+    .dirty::before { content: ''; width: 7px; height: 7px; border-radius: var(--r-full); background: var(--warn); }
+    .kv { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); font-size: var(--fs-s); }
+    .kv dt { color: var(--ink-3); }
+    .kv dd { margin: 0; word-break: break-all; }
+
+    /* ── 窄屏 ── */
+    @container app (max-width: 720px) {
+      .ftable .c-mtime, .ftable .c-perm { display: none; }
+      /* 375px 下工具栏两行：面包屑独占首行，按钮与筛选在第二行，筛选框吃掉剩余宽度 */
+      .fx-top { flex-wrap: wrap; height: auto; min-height: var(--h-toolbar); padding: var(--sp-1) var(--sp-2); row-gap: var(--sp-1); }
+      .fx-top .crumbs { order: -1; flex-basis: 100%; }
+      .fx-filter { width: auto; flex: 1 1 96px; min-width: 0; }
+      .cfg-editor { min-height: 50vh; }
+      .hide-narrow { display: none; }
+      .batchbar { left: var(--sp-2); right: var(--sp-2); transform: none; overflow-x: auto; }
+      .fx-foot .sb-wide { display: none; }
+    }
+  }
+  </style>
+</head>
+<body>
+  <script src="shell.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    const { icon, esc, $, $$, toast } = SLC;
+
+    /* ── 模拟远程文件系统 ── */
+    const NOW = Date.now();
+    const ago = (m) => NOW - m * 60000;
+    const f = (name, size, mins, perm, extra) => Object.assign({ name, type: 'file', size, mtime: ago(mins), perm: perm || '-rw-r--r--' }, extra || {});
+    const d = (name, mins, perm, extra) => Object.assign({ name, type: 'dir', size: 0, mtime: ago(mins), perm: perm || 'drwxr-xr-x' }, extra || {});
+    const FS = {
+      '/': [d('app', 30), d('etc', 600), d('data', 1440), d('root', 4000, 'drwx------', { denied: true }), d('tmp', 5), d('var', 2000)],
+      '/app': [d('logs', 1), d('conf', 120), d('releases', 2880), f('start.sh', 2140, 9000, '-rwxr-xr-x')],
+      '/app/logs': [f('app.log', 1288490188, 1), f('gateway.log', 412316860, 0), f('error.log', 18874368, 3), f('access.log.2026-11-24.gz', 98566144, 1440), f('app.log.1', 1073741824, 1500), f('debug.log', 0, 20), d('archive', 4320)],
+      '/app/logs/archive': [f('app-2026-11.tar.gz', 734003200, 4320), f('readme.txt', 512, 9000)],
+      '/app/conf': [f('application.yml', 3482, 120), f('logback.xml', 2210, 4000), f('db.properties', 640, 8000, '-rw-------')],
+      '/app/releases': [f('release-2.4.0.tar.gz', 104857600, 2880), f('release-2.4.1.tar.gz', 112197632, 60)],
+      '/etc': [d('nginx', 600), f('hosts', 412, 90000), f('crontab', 722, 30000)],
+      '/etc/nginx': [f('nginx.conf', 2930, 600), d('conf.d', 600)],
+      '/etc/nginx/conf.d': [f('api.conf', 1180, 600)],
+      '/data': [d('broken', 100, 'drwxr-xr-x', { fail: true }), d('backup', 1440)],
+      '/data/backup': [f('db-20261124.sql.gz', 2147483648, 1440)],
+      '/data/broken': null,
+      '/tmp': [d('empty', 5)],
+      '/tmp/empty': [],
+      '/var': [d('log', 2000)],
+      '/var/log': [f('messages', 52428800, 2), f('secure', 1048576, 15, '-rw-------', { denied: true })],
+    };
+    const ARCHIVE = [
+      f('app-2026-11-01.log', 41943040, 34000), f('app-2026-11-02.log', 39845888, 32600),
+      f('app-2026-11-03.log', 44040192, 31200), f('manifest.json', 980, 34000),
+    ];
+    const CFG_TEXT = {
+      'application.yml': 'server:\n  port: 8080\n  shutdown: graceful\nspring:\n  datasource:\n    url: jdbc:mysql://10.8.1.3:3306/app\n    hikari:\n      maximum-pool-size: 20\nlogging:\n  level:\n    root: INFO\n    com.example.pay: DEBUG\n',
+      'nginx.conf': 'worker_processes auto;\nevents { worker_connections 4096; }\nhttp {\n  include       mime.types;\n  sendfile      on;\n  keepalive_timeout 65;\n  include /etc/nginx/conf.d/*.conf;\n}\n',
+    };
+    const kindOf = (e) => e.type === 'dir' ? 'dir'
+      : /\.(tar\.gz|tgz|zip|gz|tar)$/.test(e.name) ? 'arc'
+      : /\.(ya?ml|xml|properties|conf|json|ini|sh)$|^(hosts|crontab)$/.test(e.name) ? 'cfg' : 'text';
+    const KIND_ICON = { dir: 'folder', arc: 'archive', cfg: 'settings', text: 'fileText' };
+
+    /* ── 工具函数 ── */
+    const norm = (p) => { const parts = []; String(p || '/').split('/').forEach((s) => { if (!s || s === '.') return; if (s === '..') parts.pop(); else parts.push(s); }); return '/' + parts.join('/'); };
+    const join = (dir, name) => norm(dir + '/' + name);
+    const parent = (p) => norm(p + '/..');
+    const baseName = (p) => p.split('/').filter(Boolean).pop() || '/';
+    const fmtSize = (n) => { if (!n) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; let v = n; while (v >= 1024 && i < u.length - 1) { v /= 1024; i += 1; } return (i ? v.toFixed(v < 10 ? 1 : 0) : v) + ' ' + u[i]; };
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmtTime = (t) => { const x = new Date(t); const today = new Date(NOW).toDateString() === x.toDateString(); return today ? `今天 ${pad(x.getHours())}:${pad(x.getMinutes())}` : `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())} ${pad(x.getHours())}:${pad(x.getMinutes())}`; };
+    const isDenied = (p) => { let cur = '/'; for (const seg of p.split('/').filter(Boolean)) { const e = (FS[cur] || []).find((x) => x.name === seg); if (e && e.denied) return true; cur = join(cur, seg); } return false; };
+
+    /* ── 每会话独立状态（最后目录 / 历史 / 收藏）── */
+    const DEFAULT_PATH = { s1: '/app/logs', s2: '/etc/nginx', s3: '/app/logs' };
+    function stateFor(sid) {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem('slc2:files:' + sid)); } catch (err) { saved = null; }
+      return Object.assign({ path: DEFAULT_PATH[sid] || '/app', history: [], favs: ['/app/logs', '/etc/nginx'] }, saved || {});
+    }
+    let st = stateFor(SLC.active().id);
+    function save() { try { localStorage.setItem('slc2:files:' + SLC.active().id, JSON.stringify(st)); } catch (err) { /* 忽略 */ } }
+    const view = {
+      entries: [], status: 'ok', sort: { key: 'name', dir: 1 }, filter: '',
+      sel: new Set(), anchor: null, archive: null, renaming: null, uploads: {},
+      expanded: new Set(['/', '/app']), treeLoading: new Set(), editingCrumb: false, crumbError: '',
+    };
+
+    /* ── 挂载壳层 ── */
+    const ctxActions = `<button class='icon-btn s' data-act='tree-refresh' data-tip='刷新目录树' aria-label='刷新目录树'>${icon('refresh', 's')}</button>`;
+    SLC.mount({
+      mode: 'files', title: '文件', ctxTitle: '目录', ctxIcon: 'folder', ctxActions,
+      ctx: `<section class='ctx-section'><h3>目录树</h3><div class='tree' id='tree'></div></section>`
+        + `<section class='ctx-section'><h3>${icon('star', 'xs')}收藏目录<button class='icon-btn s act' data-act='fav-add' data-tip='收藏当前目录' aria-label='收藏当前目录'>${icon('plus', 'xs')}</button></h3><div class='plist' id='favs'></div></section>`
+        + `<section class='ctx-section'><h3>${icon('history', 'xs')}路径历史<button class='icon-btn s act' data-act='hist-clear' data-tip='清空历史' aria-label='清空历史'>${icon('trash', 'xs')}</button></h3><div class='plist' id='hist'></div></section>`,
+      stage: `<div class='toolbar fx-top'>`
+        + `<button class='icon-btn' data-act='up' data-tip='上一级' aria-label='上一级'>${icon('arrowUp', 's')}</button>`
+        + `<div class='crumbs' id='crumbs' title='点击空白处编辑路径'></div>`
+        + `<div class='input-wrap fx-filter'>${icon('filter', 'xs')}<input id='filter' placeholder='筛选文件名' aria-label='筛选文件名'></div>`
+        + `<button class='btn s' data-act='upload'>${icon('upload', 's')}<span class='hide-narrow'>上传</span>${icon('chevronDown', 'xs')}</button>`
+        + `<button class='btn s' data-act='new'>${icon('plus', 's')}<span class='hide-narrow'>新建</span>${icon('chevronDown', 'xs')}</button>`
+        + `<button class='icon-btn' data-act='refresh' data-tip='刷新' aria-label='刷新'>${icon('refresh', 's')}</button>`
+        + `<button class='icon-btn' data-act='search-dir' data-tip='检索当前目录 (${SLC.MOD}F)' aria-label='检索当前目录'>${icon('search', 's')}</button>`
+        + `</div><div id='msg'></div>`
+        + `<div class='fx-body' id='fxbody'><div class='fx-scroll' id='scroll' tabindex='0' role='region' aria-label='文件列表（Enter 打开 · F2 重命名 · Delete 移除 · ↑↓ 选择）'></div><div id='batch'></div><div id='drop'></div></div>`
+        + `<div class='fx-foot' id='foot'></div>`,
+      inspector: '', inspectorTitle: '文件详情', inspectorIcon: 'info',
+      palette: [
+        { icon: 'search', title: '检索当前目录', kbd: SLC.MOD + 'F', run: () => searchDir() },
+        { icon: 'refresh', title: '刷新当前目录', run: () => load(st.path) },
+        { icon: 'upload', title: '上传文件到当前目录', run: () => pickUpload('文件') },
+      ],
+    });
+
+    /* ── 加载目录（模拟网络延迟；序号防止旧请求覆盖新结果）── */
+    let loadSeq = 0;
+    const failedOnce = new Set();
+    function pushHistory(p) { st.history = [p].concat(st.history.filter((x) => x !== p)).slice(0, 8); }
+    function load(path, opt) {
+      opt = opt || {};
+      path = norm(path);
+      const seq = ++loadSeq;
+      view.status = 'loading'; view.sel.clear(); view.anchor = null; view.archive = null; view.renaming = null;
+      view.editingCrumb = false; view.crumbError = '';
+      pushHistory(path);
+      st.path = path; save();
+      let a = path; while (a !== '/') { a = parent(a); view.expanded.add(a); }
+      renderAll();
+      setTimeout(() => {
+        if (seq !== loadSeq) return;
+        if (isDenied(path)) { view.status = 'denied'; view.entries = []; }
+        else if (FS[path] === null) {
+          if (failedOnce.has(path)) { FS[path] = [f('recovered.log', 20480, 1)]; view.status = 'ok'; view.entries = FS[path].slice(); }
+          else { failedOnce.add(path); view.status = 'error'; view.entries = []; }
+        }
+        else if (!FS[path]) { view.status = 'missing'; view.entries = []; }
+        else { view.status = 'ok'; view.entries = FS[path].slice(); }
+        renderAll();
+      }, opt.fast ? 120 : 360);
+    }
+    function visible() {
+      const q = view.filter.trim().toLowerCase();
+      const src = view.archive ? view.archive.entries : view.entries;
+      const list = src.filter((e) => !q || e.name.toLowerCase().includes(q));
+      const { key, dir } = view.sort;
+      return list.sort((a, b) => {
+        if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
+        const va = a[key]; const vb = b[key];
+        return (typeof va === 'string' ? va.localeCompare(vb, 'zh') : va - vb) * dir;
+      });
+    }
+
+    /* ── 渲染：面包屑 / 提示条 ── */
+    function renderCrumbs() {
+      const box = $('#crumbs');
+      if (view.editingCrumb) {
+        if (!$('#crumb-input')) {
+          box.innerHTML = `<div class='crumb-edit'><input class='input' id='crumb-input' value='${esc(st.path)}' aria-label='路径' spellcheck='false'></div>`;
+          const inp = $('#crumb-input'); inp.focus(); inp.select();
+        }
+        return;
+      }
+      const segs = st.path.split('/').filter(Boolean);
+      let acc = '';
+      const sep = `<span class='crumb-sep'>${icon('chevronRight', 'xs')}</span>`;
+      box.innerHTML = `<button class='crumb' data-path='/'>/</button>`
+        + segs.map((s) => { acc += '/' + s; return `${sep}<button class='crumb' data-path='${esc(acc)}'>${esc(s)}</button>`; }).join('')
+        + (view.archive ? `${sep}<span class='chip warn'>${icon('layers', 'xs')}${esc(view.archive.name)}</span>` : '');
+    }
+    function renderMsg() {
+      const m = $('#msg');
+      if (view.crumbError) {
+        m.className = 'fx-msg';
+        m.innerHTML = `<span class='reason' style='color:var(--err)'>${icon('alert', 'xs')}${esc(view.crumbError)}</span><span class='grow'></span><button class='btn ghost s' data-act='crumb-cancel'>取消编辑</button>`;
+        return;
+      }
+      if (view.archive) {
+        m.className = 'archive-bar';
+        m.innerHTML = `${icon('layers', 's')}<span class='grow'>正在浏览压缩包 <b class='mono'>${esc(view.archive.name)}</b> · 只读，双击条目会解压到临时目录后预览</span><button class='btn ghost s' data-act='arc-extract'>解压到当前目录</button><button class='btn s' data-act='arc-exit'>退出压缩包</button>`;
+        return;
+      }
+      m.className = ''; m.innerHTML = '';
+    }
+
+    /* ── 渲染：文件表与各种状态 ── */
+    const connBroken = () => { const s = SLC.active(); return s.state === 'hold' || s.state === 'err'; };
+    const stateCard = (ic, title, body, acts) => `<div class='empty'><div class='glyph'>${icon(ic)}</div><h2>${title}</h2><p>${body}</p><div class='row'>${acts}</div></div>`;
+    function connCard() {
+      const s = SLC.active();
+      const hold = s.state === 'hold';
+      return stateCard('plug', hold ? '连接中断，会话保留中' : '连接已断开',
+        `<span class='mono'>${esc(s.user)}@${esc(s.host)}:${s.port}</span> · via ${esc(s.via)}<br>${hold ? `SSH 通道意外断开，会话还会保留约 ${s.hold} 秒，期间重连可恢复当前目录。` : '会话保留已超时，需要重新建立连接。'}`,
+        `<button class='btn primary' data-act='reconnect'>${icon('refresh', 's')}立即重连</button><button class='btn' data-act='cred'>${icon('key', 's')}编辑凭证</button>`);
+    }
+    function renderTable() {
+      const sc = $('#scroll');
+      if (connBroken()) { sc.innerHTML = connCard(); return; }
+      if (view.status === 'loading') {
+        sc.innerHTML = `<div style='padding:var(--sp-4);display:grid;gap:var(--sp-4)'>${Array.from({ length: 9 }, (_, i) => `<div class='skeleton' style='height:12px;width:${78 - (i % 4) * 14}%'></div>`).join('')}</div>`;
+        return;
+      }
+      if (view.status === 'denied') {
+        sc.innerHTML = stateCard('shield', '没有访问权限', `当前账号 <span class='mono'>${esc(SLC.active().user)}</span> 无法读取 <span class='mono'>${esc(st.path)}</span>。可以切换有权限的账号，或在终端里用 sudo 查看。`,
+          `<button class='btn' data-act='up'>${icon('arrowUp', 's')}返回上一级</button><button class='btn' data-act='cred'>${icon('key', 's')}切换账号</button>`);
+        return;
+      }
+      if (view.status === 'error') {
+        sc.innerHTML = `<div style='padding:var(--sp-4)'><div class='notice err'><span style='color:var(--err)'>${icon('alert')}</span><div class='grow'><b>读取目录失败</b>`
+          + `<p class='muted' style='margin-top:var(--sp-1)'>远端 <span class='mono'>ls</span> 15 秒无响应，<span class='mono'>${esc(st.path)}</span> 可能位于不可达的网络挂载上。</p>`
+          + `<div class='row' style='margin-top:var(--sp-3)'><button class='btn primary s' data-act='retry'>${icon('refresh', 's')}重试</button><button class='btn s' data-act='up'>返回上一级</button><button class='btn ghost s' data-act='copy-diag'>${icon('copy', 's')}复制诊断命令</button></div></div></div></div>`;
+        return;
+      }
+      if (view.status === 'missing') {
+        sc.innerHTML = stateCard('folder', '目录不存在', `<span class='mono'>${esc(st.path)}</span> 可能已被移动或删除。`, `<button class='btn' data-act='up'>${icon('arrowUp', 's')}返回上一级</button>`);
+        return;
+      }
+      const list = visible();
+      if (!list.length) {
+        sc.innerHTML = view.filter.trim()
+          ? stateCard('filter', '没有匹配的文件', `当前目录里没有名称包含「${esc(view.filter.trim())}」的条目。`, `<button class='btn' data-act='clear-filter'>清除筛选</button>`)
+          : stateCard('folder', '空目录', '这里还没有文件，可以直接把文件拖到这里上传。', `<button class='btn primary' data-act='upload'>${icon('upload', 's')}上传</button><button class='btn' data-act='new'>${icon('plus', 's')}新建</button>`);
+        return;
+      }
+      const th = (key, label, cls) => `<th class='${cls}'${view.sort.key === key ? ` aria-sort='${view.sort.dir > 0 ? 'ascending' : 'descending'}'` : ''}><button class='sort' data-sort='${key}'>${label}${view.sort.key === key ? icon(view.sort.dir > 0 ? 'arrowUp' : 'arrowDown', 'xs') : ''}</button></th>`;
+      const rows = list.map((e) => {
+        const k = kindOf(e);
+        const p = join(st.path, e.name);
+        const up = view.uploads[p];
+        const nameCell = view.renaming === e.name
+          ? `<input class='input rename-input' id='rename-input' value='${esc(e.name)}' aria-label='新名称' spellcheck='false'>`
+          : `<span class='lbl'>${esc(e.name)}</span>`;
+        return `<tr data-name='${esc(e.name)}' aria-selected='${view.sel.has(e.name)}' data-denied='${!!e.denied}'${e.denied ? ` aria-disabled='true' data-reason='没有读取权限：${esc(p)}'` : ''}${e.isNew ? ` class='is-new'` : ''}>`
+          + `<td class='c-name'><span class='fname'><span class='ic ${k}'>${icon(KIND_ICON[k], 's')}</span>${nameCell}`
+          + (e.type === 'file' && e.size === 0 ? `<span class='chip tag-0b'>空文件</span>` : '')
+          + (e.denied ? `<span class='faint' title='无权限'>${icon('shield', 'xs')}</span>` : '')
+          + (up ? `<span class='row-prog'><span class='progress'><i style='width:${up.p}%'></i></span><span class='num'>${Math.round(up.p)}%</span></span>` : '')
+          + `</span></td><td class='c-size num'>${e.type === 'dir' ? '—' : fmtSize(e.size)}</td><td class='c-mtime num'>${fmtTime(e.mtime)}</td><td class='c-perm'>${esc(e.perm)}</td></tr>`;
+      }).join('');
+      sc.innerHTML = `<table class='table ftable'><thead><tr>${th('name', '名称', 'c-name')}${th('size', '大小', 'c-size')}${th('mtime', '修改时间', 'c-mtime')}${th('perm', '权限', 'c-perm')}</tr></thead><tbody>${rows}</tbody></table><div style='flex:1;min-height:48px' data-blank></div>`;
+      const ri = $('#rename-input');
+      if (ri) { ri.focus(); const dot = ri.value.lastIndexOf('.'); ri.setSelectionRange(0, dot > 0 ? dot : ri.value.length); }
+      list.forEach((e) => { delete e.isNew; });
+    }
+
+    /* ── 渲染：批量条 / 底栏 / 目录树 / 收藏与历史 ── */
+    function renderBatch() {
+      const n = view.sel.size;
+      $('#batch').innerHTML = n >= 2 && !view.archive && !connBroken()
+        ? `<div class='batchbar' role='toolbar' aria-label='批量操作'><span class='count num'>已选 ${n} 项</span>`
+          + `<button class='btn ghost s' data-act='b-download'>${icon('download', 's')}下载</button>`
+          + `<button class='btn ghost s' data-act='b-zip'>${icon('layers', 's')}压缩</button>`
+          + `<button class='btn ghost s' data-act='b-move'>${icon('external', 's')}移动</button>`
+          + `<button class='btn ghost s danger' data-act='b-remove'>${icon('trash', 's')}移除</button>`
+          + `<span class='vsep'></span><button class='icon-btn s' data-act='b-clear' aria-label='取消选择'>${icon('x', 's')}</button></div>`
+        : '';
+    }
+    function renderFoot() {
+      const list = view.status === 'ok' && !connBroken() ? visible() : [];
+      const dirs = list.filter((e) => e.type === 'dir').length;
+      const total = list.reduce((sum, e) => sum + (e.size || 0), 0);
+      const n = view.sel.size;
+      $('#foot').innerHTML = `<span class='num'>${list.length} 项 · ${dirs} 个目录 · ${fmtSize(total)}</span>`
+        + (n ? `<span class='num' style='color:var(--accent)'>已选 ${n} 项</span>` : '')
+        + `<span class='grow'></span><span class='sb-wide'>双击打开 · 右键更多操作 · 拖拽文件到此处上传</span>`;
+    }
+    function renderTree() {
+      const out = [];
+      const walk = (p, depth) => {
+        const kids = Array.isArray(FS[p]) ? FS[p].filter((e) => e.type === 'dir') : null;
+        const exp = view.expanded.has(p);
+        const denied = p !== '/' && isDenied(p);
+        const leaf = Array.isArray(kids) && kids.length === 0;
+        out.push(`<div class='tree-row' style='--depth:${depth}' data-tree='${esc(p)}' aria-current='${p === st.path}' aria-expanded='${exp}'${denied ? ` aria-disabled='true' data-reason='没有读取权限：${esc(p)}'` : ''}>`
+          + `<span class='tw${leaf || denied ? ' leaf' : ''}' data-tw>${icon('chevronRight', 'xs')}</span><span class='fi'>${icon('folder', 'xs')}</span><span class='lbl'>${esc(p === '/' ? '/' : baseName(p))}</span></div>`);
+        if (!exp || denied) return;
+        if (view.treeLoading.has(p)) { out.push(`<div class='skeleton tree-skel' style='--depth:${depth + 1}'></div><div class='skeleton tree-skel' style='--depth:${depth + 1}'></div>`); return; }
+        (kids || []).forEach((k) => walk(join(p, k.name), depth + 1));
+      };
+      walk('/', 0);
+      $('#tree').innerHTML = out.join('');
+    }
+    function renderPlist(id, arr, kind) {
+      $('#' + id).innerHTML = arr.length
+        ? arr.map((p) => `<div class='list-item' data-go='${esc(p)}' aria-current='${p === st.path}' title='${esc(p)}'><span class='muted'>${icon(kind === 'fav' ? 'star' : 'clock', 'xs')}</span><span class='p'>${esc(p)}</span><button class='icon-btn s x' data-act='${kind}-del' data-p='${esc(p)}' aria-label='移除'>${icon('x', 'xs')}</button></div>`).join('')
+        : `<div class='plist-empty'>${kind === 'fav' ? '还没有收藏，点 + 收藏当前目录' : '暂无历史'}</div>`;
+    }
+    function renderAll() {
+      renderCrumbs(); renderMsg(); renderTable(); renderBatch(); renderFoot(); renderTree();
+      renderPlist('favs', st.favs, 'fav'); renderPlist('hist', st.history, 'hist');
+    }
+
+    /* ── 公共小工具：防止重渲染时 blur 回调重入 ── */
+    let quiet = false;
+    function rerender(fn) { quiet = true; try { fn(); } finally { quiet = false; } }
+    const entryOf = (name) => (view.archive ? view.archive.entries : view.entries).find((e) => e.name === name);
+    const selPaths = () => Array.from(view.sel).map((n) => join(st.path, n));
+    const pt = (ev) => ({ getBoundingClientRect: () => ({ left: ev.clientX, right: ev.clientX, top: ev.clientY, bottom: ev.clientY }) });
+
+    /* ── 检查器：未保存守卫 / 详情 / 配置编辑 ── */
+    /* 编辑草稿绑定「会话 + 路径」：sid / sname / addr 记录草稿所属服务器，切会话也不会写错机器 */
+    const editor = { sid: '', sname: '', addr: '', path: '', orig: '', dirty: false };
+    const draftTarget = () => `${editor.sname}（${editor.addr}）· ${editor.path}`;
+    function setDirty(v) { editor.dirty = v; const el = $('#dirty'); if (el) el.hidden = !v; }
+    function resetEditor() { setDirty(false); Object.assign(editor, { sid: '', sname: '', addr: '', path: '', orig: '' }); }
+    async function guardDirty() {
+      if (!editor.dirty) return true;
+      const ok = await SLC.confirm({ title: '放弃未保存的更改？', body: `<p>检查器里 <b>${esc(editor.sname)}</b> 上的文件还有未保存的更改，继续操作会丢弃这些更改。</p>`, target: draftTarget(), danger: true, okText: '放弃更改' });
+      if (ok) setDirty(false);
+      return ok;
+    }
+    async function inspOpen(cfg) { if (!(await guardDirty())) return null; return SLC.inspector.open(cfg); }
+    function detailHtml(e, p) {
+      return `<dl class='kv'><dt>路径</dt><dd class='mono'>${esc(p)}</dd><dt>类型</dt><dd>${{ dir: '目录', arc: '压缩包', cfg: '配置 / 脚本', text: '文本日志' }[kindOf(e)]}</dd>`
+        + `<dt>大小</dt><dd class='num'>${e.type === 'dir' ? '—' : fmtSize(e.size) + ` · ${e.size.toLocaleString()} B`}</dd>`
+        + `<dt>修改时间</dt><dd class='num'>${fmtTime(e.mtime)}</dd><dt>权限</dt><dd class='mono'>${esc(e.perm)}</dd></dl>`;
+    }
+    function openInLogs(p) {
+      try { localStorage.setItem('slc2:openFile', p); } catch (err) { /* 忽略 */ }
+      toast('在日志中打开 ' + p, 'info', { duration: 900 });
+      setTimeout(() => { location.href = 'logs.html?file=' + encodeURIComponent(p); }, 300);
+    }
+    function openArchive(e) {
+      view.archive = { name: e.name, entries: ARCHIVE.slice() };
+      view.sel.clear(); view.anchor = null; view.filter = ''; $('#filter').value = '';
+      renderAll();
+    }
+    function showEmptyFile(e, p) {
+      inspOpen({ title: '文件详情', icon: 'info', key: p, actions: '', foot: '',
+        html: `<div class='notice info'><span class='info'>${icon('info')}</span><div class='grow'><b>空文件（0 B）</b><p class='muted' style='margin-top:var(--sp-1)'>${esc(e.name)} 还没有内容，可能刚被日志轮转或尚未写入。这里不打开空白预览，可以在日志中 LIVE 跟随，等待新内容写入。</p>`
+          + `<div class='row' style='margin-top:var(--sp-3)'><button class='btn s' data-act='live-empty' data-p='${esc(p)}'>${icon('radio', 's')}LIVE 跟随</button></div></div></div>` + detailHtml(e, p) });
+    }
+    async function openConfig(e, p) {
+      const s = SLC.active();
+      if (editor.sid === s.id && editor.path === p && $('#cfg-editor')) { SLC.inspector.open(); return; }
+      if (!(await guardDirty())) return;
+      const text = CFG_TEXT[e.name] || `# ${e.name}\n# 原型模拟内容\nkey=value\n`;
+      Object.assign(editor, { sid: s.id, sname: s.name, addr: `${s.user}@${s.host}`, path: p, orig: text, dirty: false });
+      SLC.inspector.open({ title: e.name, icon: 'pencil', key: s.id + ':' + p,
+        actions: `<span class='dirty' id='dirty' hidden>未保存</span>`,
+        html: `<div class='cfg-meta'><span class='chip'>${icon('server', 'xs')}${esc(s.name)}</span><span class='mono'>${esc(p)}</span><span class='num'>${fmtSize(e.size)}</span><span class='mono'>${esc(e.perm)}</span></div>`
+          + `<textarea class='textarea cfg-editor' id='cfg-editor' spellcheck='false' aria-label='编辑 ${esc(e.name)}'>${esc(text)}</textarea>`
+          + `<span class='hint'>${icon('shield', 'xs')} 保存前会先在远端备份为 ${esc(e.name)}.bak</span>`,
+        foot: `<div class='row'><button class='btn ghost' data-act='cfg-revert'>还原</button><span class='grow'></span><button class='btn ghost' data-act='cfg-logs'>${icon('fileText', 's')}在日志中打开</button><button class='btn primary' data-act='cfg-save'>保存</button></div>` });
+    }
+    async function saveConfig() {
+      const ta = $('#cfg-editor');
+      if (!ta) return;
+      if (!editor.dirty) { toast('没有需要保存的更改', 'info'); return true; }
+      const ok = await SLC.confirm({ title: `保存到 ${editor.sname}？`, body: `<p>将覆盖服务器 <b>${esc(editor.sname)}</b> 上的远端文件，原文件会先备份为 .bak，可随时还原。</p>`, target: draftTarget(), okText: '保存' });
+      if (!ok) return false;
+      commitSave(ta.value);
+      return true;
+    }
+    function commitSave(value) { editor.orig = value; setDirty(false); toast(`已保存到 ${editor.sname}：${baseName(editor.path)}（已备份 .bak）`, 'ok'); }
+    function revertConfig() { const ta = $('#cfg-editor'); if (!ta) return; ta.value = editor.orig; setDirty(false); toast('已还原为远端内容', 'info'); }
+
+    /* ── 打开条目：目录 / 压缩包 / 空文件 / 配置 / 文本 ── */
+    function openEntry(e) {
+      if (!e) return;
+      const p = join(st.path, e.name);
+      if (e.denied) { toast('没有读取权限：' + p, 'warn'); return; }
+      if (view.archive) { toast(`已解压 ${e.name} 到临时目录，正在打开预览…`, 'info'); openInLogs('/tmp/.slc-extract/' + e.name); return; }
+      const k = kindOf(e);
+      if (k === 'dir') load(p);
+      else if (k === 'arc') openArchive(e);
+      else if (e.size === 0) showEmptyFile(e, p);
+      else if (k === 'cfg') openConfig(e, p);
+      else openInLogs(p);
+    }
+
+    /* ── 选择：单击 / Shift 区间 / ⌘ 切换 ── */
+    function syncSel() {
+      $$('#scroll tbody tr').forEach((r) => r.setAttribute('aria-selected', String(view.sel.has(r.dataset.name))));
+      renderBatch(); renderFoot();
+    }
+    function rowClick(ev, tr) {
+      const name = tr.dataset.name;
+      const list = visible().map((e) => e.name);
+      if (ev.shiftKey && view.anchor && list.includes(view.anchor)) {
+        const a = list.indexOf(view.anchor); const b = list.indexOf(name);
+        if (!(ev.metaKey || ev.ctrlKey)) view.sel.clear();
+        list.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((n) => view.sel.add(n));
+      } else if (ev.metaKey || ev.ctrlKey) {
+        if (view.sel.has(name)) view.sel.delete(name); else view.sel.add(name);
+        view.anchor = name;
+      } else {
+        view.sel.clear(); view.sel.add(name); view.anchor = name;
+      }
+      syncSel();
+    }
+
+    /* ── 右键菜单：行级 / 空白处 ── */
+    function rowMenu(ev, tr) {
+      const name = tr.dataset.name;
+      const e = entryOf(name);
+      if (!e) return;
+      if (!view.sel.has(name)) { view.sel.clear(); view.sel.add(name); view.anchor = name; syncSel(); }
+      const p = join(st.path, name);
+      const k = kindOf(e);
+      const n = view.sel.size;
+      const multi = n > 1;
+      const ro = !!view.archive;
+      const deny = '没有读取权限：' + p;
+      SLC.menu(pt(ev), [
+        { header: true, label: multi ? `已选 ${n} 项` : name },
+        { icon: k === 'dir' ? 'folder' : 'eye', label: '打开', kbd: '↵', run: () => openEntry(e), disabled: e.denied || multi, reason: multi ? '多选时请使用批量操作' : deny },
+        { icon: 'fileText', label: '在日志中打开', run: () => openInLogs(p), disabled: e.denied || multi || k === 'dir' || k === 'arc', reason: e.denied ? deny : multi ? '一次只能打开一个文件' : k === 'dir' ? '目录请用「检索当前目录」' : '压缩包请先浏览或解压' },
+        { icon: 'download', label: multi ? `下载 ${n} 项` : '下载', run: downloadSel, disabled: e.denied, reason: deny },
+        '-',
+        { icon: 'pencil', label: '重命名', kbd: 'F2', run: () => startRename(name), disabled: e.denied || ro || multi, reason: ro ? '压缩包内为只读，请先解压' : multi ? '一次只能重命名一项' : deny },
+        { icon: 'copy', label: multi ? `复制 ${n} 个路径` : '复制路径', run: () => SLC.copy(selPaths().join('\n'), '已复制路径') },
+        { icon: 'info', label: '属性', run: () => inspOpen({ title: '文件详情', icon: 'info', key: p, actions: '', foot: '', html: detailHtml(e, p) }), disabled: multi, reason: '一次只能查看一项' },
+        '-',
+        { icon: 'trash', label: multi ? `移除 ${n} 项` : '移除', danger: true, run: removeSel, disabled: e.denied || ro, reason: ro ? '压缩包内为只读' : deny },
+      ]);
+    }
+    function blankMenu(ev) {
+      const ro = !!view.archive || view.status !== 'ok' || connBroken();
+      const reason = view.archive ? '压缩包内为只读，请先解压' : connBroken() ? '连接已中断，请先重连' : '当前目录不可写';
+      SLC.menu(pt(ev), [
+        { header: true, label: st.path },
+        { icon: 'plus', label: '新建文件', run: () => createEntry('file'), disabled: ro, reason },
+        { icon: 'folder', label: '新建目录', run: () => createEntry('dir'), disabled: ro, reason },
+        { icon: 'upload', label: '上传文件…', run: () => pickUpload('文件'), disabled: ro, reason },
+        { icon: 'upload', label: '上传目录…', run: () => pickUpload('目录'), disabled: ro, reason },
+        '-',
+        { icon: 'refresh', label: '刷新', run: () => load(st.path, { fast: true }) },
+        { icon: 'search', label: '检索当前目录', kbd: SLC.MOD + 'F', run: searchDir },
+        { icon: 'copy', label: '复制当前路径', run: () => SLC.copy(st.path, '已复制路径') },
+      ]);
+    }
+
+    /* ── 行内重命名 ── */
+    function startRename(name) { view.renaming = name; rerender(renderTable); }
+    /* 重命名框被移除后焦点回到文件列表，方向键 / Enter 可继续用 */
+    const refocusList = () => { const sc = $('#scroll'); if (sc && (!document.activeElement || document.activeElement === document.body)) sc.focus({ preventScroll: true }); };
+    function cancelRename() { view.renaming = null; rerender(renderTable); refocusList(); }
+    function commitRename(val) {
+      const old = view.renaming;
+      if (!old) return;
+      val = String(val || '').trim();
+      if (!val || val === old) { cancelRename(); return; }
+      if (val.includes('/')) { toast('名称不能包含 /', 'warn'); rerender(renderTable); return; }
+      if (view.entries.some((x) => x.name === val)) { toast('已存在同名条目：' + val, 'warn'); rerender(renderTable); return; }
+      const e = entryOf(old);
+      view.renaming = null;
+      if (e.type === 'dir') moveKeys(join(st.path, old), join(st.path, val));
+      e.name = val; e.mtime = Date.now(); e.isNew = true;
+      view.sel.clear(); view.sel.add(val); view.anchor = val;
+      rerender(renderAll);
+      refocusList();
+      toast(`已重命名：${old} → ${val}`, 'ok');
+    }
+
+    /* ── 面包屑编辑态：回车跳转，不存在就近提示 ── */
+    function startCrumbEdit() { if (view.editingCrumb) return; view.editingCrumb = true; renderCrumbs(); }
+    function endCrumbEdit() { view.editingCrumb = false; view.crumbError = ''; rerender(() => { renderCrumbs(); renderMsg(); }); }
+    function gotoTyped(raw) {
+      const p = norm(String(raw || '').trim() || '/');
+      if (Array.isArray(FS[p]) || FS[p] === null || isDenied(p)) { rerender(() => load(p)); return; }
+      const par = parent(p);
+      const hit = Array.isArray(FS[par]) && FS[par].find((x) => x.name === baseName(p));
+      if (hit) {
+        rerender(() => load(par));
+        setTimeout(() => { view.sel.clear(); view.sel.add(hit.name); view.anchor = hit.name; syncSel(); toast('已定位到文件 ' + hit.name, 'info'); }, 420);
+        return;
+      }
+      view.crumbError = '路径不存在：' + p;
+      renderMsg();
+    }
+
+    /* ── 目录树：展开时懒加载骨架 ── */
+    const treeLoaded = new Set(['/', '/app']);
+    function toggleTree(p) {
+      if (view.expanded.has(p)) { view.expanded.delete(p); renderTree(); return; }
+      view.expanded.add(p);
+      if (!treeLoaded.has(p)) {
+        view.treeLoading.add(p); renderTree();
+        setTimeout(() => { view.treeLoading.delete(p); treeLoaded.add(p); renderTree(); }, 450);
+        return;
+      }
+      renderTree();
+    }
+
+    /* ── 写入辅助：同名 / 只读原因 / 条目增删 ── */
+    function uniqueName(name, list) {
+      const names = new Set((list || view.entries).map((x) => x.name));
+      if (!names.has(name)) return name;
+      const dot = name.endsWith('.tar.gz') ? name.length - 7 : name.lastIndexOf('.');
+      const stem = dot > 0 ? name.slice(0, dot) : name;
+      const ext = dot > 0 ? name.slice(dot) : '';
+      let idx = 1;
+      while (names.has(`${stem} (${idx})${ext}`)) idx += 1;
+      return `${stem} (${idx})${ext}`;
+    }
+    const writable = () => !view.archive && view.status === 'ok' && !connBroken();
+    function whyReadonly() {
+      if (connBroken()) return '连接已中断，请先重连';
+      if (view.archive) return '压缩包内为只读，请先解压';
+      return { loading: '目录加载中，请稍候', denied: '没有写入权限：' + st.path, error: '目录读取失败，请先重试', missing: '目录不存在：' + st.path }[view.status] || '当前目录不可写';
+    }
+    function addEntry(entry, dir) {
+      dir = dir || st.path;
+      const arr = FS[dir];
+      if (Array.isArray(arr) && !arr.includes(entry)) arr.push(entry);
+      if (dir === st.path && !view.entries.includes(entry)) view.entries.push(entry);
+    }
+    function dropEntries(names, dir) {
+      dir = dir || st.path;
+      const set = new Set(names);
+      if (Array.isArray(FS[dir])) FS[dir] = FS[dir].filter((x) => !set.has(x.name));
+      if (dir === st.path) view.entries = view.entries.filter((x) => !set.has(x.name));
+    }
+    function moveKeys(from, to) {
+      Object.keys(FS).forEach((k) => { if (k === from || k.startsWith(from + '/')) { FS[to + k.slice(from.length)] = FS[k]; delete FS[k]; } });
+    }
+    function selectOnly(name) { view.sel.clear(); view.sel.add(name); view.anchor = name; }
+
+    /* ── 新建（随即进入行内重命名）── */
+    function createEntry(type) {
+      if (!writable()) { toast(whyReadonly(), 'warn'); return; }
+      const name = uniqueName(type === 'dir' ? '新建目录' : '新建文件.txt');
+      const entry = type === 'dir' ? d(name, 0) : f(name, 0, 0);
+      entry.mtime = Date.now(); entry.isNew = true;
+      if (type === 'dir') FS[join(st.path, name)] = [];
+      addEntry(entry);
+      view.filter = ''; $('#filter').value = '';
+      selectOnly(name);
+      view.renaming = name;
+      rerender(renderAll);
+      toast(type === 'dir' ? '已新建目录，输入名称后回车' : '已新建空文件，输入名称后回车', 'info');
+    }
+
+    /* ── 上传：行内进度 + 任务中心 ── */
+    const UP_SPEED = 9 * 1024 * 1024;
+    const rowOf = (name) => $$('#scroll tbody tr').find((r) => r.dataset.name === name);
+    function paintUpload(dir, name) {
+      if (dir !== st.path || view.archive) return;
+      const row = rowOf(name);
+      const box = row && row.querySelector('.row-prog');
+      if (!box) return;
+      const up = view.uploads[join(dir, name)];
+      if (!up) { box.remove(); return; }
+      box.querySelector('i').style.width = up.p + '%';
+      box.querySelector('.num').textContent = Math.round(up.p) + '%';
+    }
+    function startUpload(dir, entry, total, prev) {
+      const key = join(dir, entry.name);
+      view.uploads[key] = { p: 0 };
+      const secs = Math.min(12, Math.max(1.6, total / UP_SPEED));
+      const step = 100 / (secs * 4);
+      let timer = 0;
+      const task = SLC.addTask({
+        kind: 'upload', title: '上传 ' + entry.name, session: SLC.active().name, progress: 0, rate: 0.0001,
+        sub: `0 B / ${fmtSize(total)} → ${dir}`, running: true, href: 'files.html',
+        onStop: () => {
+          clearInterval(timer);
+          delete view.uploads[key];
+          if (prev) Object.assign(entry, prev); else dropEntries([entry.name], dir);
+          if (dir === st.path) rerender(renderAll);
+          toast(prev ? `已取消覆盖，${entry.name} 保持原样` : `已取消上传，远端不保留未完成的 ${entry.name}`, 'info');
+        },
+      });
+      timer = setInterval(() => {
+        const up = view.uploads[key];
+        if (!up) { clearInterval(timer); return; }
+        up.p = Math.min(100, up.p + step * (0.6 + Math.random() * 0.8));
+        if (up.p >= 100) {
+          clearInterval(timer);
+          delete view.uploads[key];
+          SLC.updateTask(task.id, { progress: 100, running: false, ok: true, sub: `${fmtSize(total)} · 已校验 → ${dir}` });
+          paintUpload(dir, entry.name);
+          toast('上传完成：' + entry.name, 'ok');
+          return;
+        }
+        SLC.updateTask(task.id, { progress: up.p, sub: `${fmtSize(total * up.p / 100)} / ${fmtSize(total)} · ${fmtSize(UP_SPEED)}/s` });
+        paintUpload(dir, entry.name);
+      }, 250);
+    }
+    async function conflictDialog(path, remaining) {
+      const res = await SLC.choose({
+        title: '目标位置已有同名文件',
+        body: '<p>上传的文件与远端现有文件同名，请选择处理方式：</p>',
+        target: path,
+        actions: [
+          { value: 'skip', label: '跳过', kind: 'ghost' },
+          { value: 'rename', label: '保留两者（自动重命名）', kind: 'primary' },
+          { value: 'overwrite', label: '覆盖', kind: 'danger' },
+        ],
+        remember: remaining > 0 ? `其余 ${remaining} 个同名冲突也这样处理` : '',
+      });
+      return res ? { action: res.value, all: res.remember } : { action: 'skip', all: false };
+    }
+    async function uploadFiles(files) {
+      if (!writable()) { toast(whyReadonly(), 'warn'); return; }
+      const dir = st.path;
+      let left = files.filter((x) => view.entries.some((e) => e.name === x.name)).length;
+      let sticky = '';
+      let started = 0;
+      let skipped = 0;
+      for (const file of files) {
+        if (st.path !== dir || !writable()) { toast('目录已切换或不可写，剩余文件未上传', 'warn'); break; }
+        let name = file.name;
+        let target = view.entries.find((e) => e.name === name) || null;
+        if (target && (target.denied || target.type === 'dir' || file.dir)) {
+          left -= 1;
+          name = uniqueName(name); target = null;
+          toast(`${file.name} 与现有${file.dir ? '条目' : '目录'}同名，已自动重命名为 ${name}`, 'info');
+        } else if (target) {
+          left -= 1;
+          let action = sticky;
+          if (!action) { const res = await conflictDialog(join(dir, name), left); action = res.action; if (res.all) sticky = action; }
+          if (action === 'skip') { skipped += 1; continue; }
+          if (action === 'rename') { name = uniqueName(name); target = null; }
+        }
+        const prev = target ? { size: target.size, mtime: target.mtime } : null;
+        let entry = target;
+        if (entry) { entry.size = file.size; entry.mtime = Date.now(); entry.isNew = true; }
+        else {
+          entry = file.dir ? d(name, 0) : f(name, file.size, 0);
+          entry.mtime = Date.now(); entry.isNew = true;
+          if (file.dir) FS[join(dir, name)] = file.children || [];
+          addEntry(entry, dir);
+        }
+        startUpload(dir, entry, file.size || 1024, prev);
+        started += 1;
+      }
+      rerender(renderAll);
+      if (started) toast(`开始上传 ${started} 项到 ${dir}${skipped ? `，跳过 ${skipped} 项` : ''}`, 'info');
+      else if (skipped) toast(`已跳过 ${skipped} 个同名文件`, 'info');
+    }
+    function pickUpload(kind) {
+      if (!writable()) { toast(whyReadonly(), 'warn'); return; }
+      if (kind === '目录') {
+        uploadFiles([{ name: 'upload-assets', size: 6815744, dir: true, children: [f('logo.svg', 4096, 0), f('bundle.js', 6291456, 0)] }]);
+        return;
+      }
+      const dup = view.entries.find((x) => x.type === 'file' && !x.denied);
+      const list = [{ name: 'hotfix-2.4.2.patch', size: 49152 }, { name: 'release-2.4.2.tar.gz', size: 100663296 }];
+      if (dup) list.unshift({ name: dup.name, size: Math.min(dup.size || 2048, 52428800) });
+      toast(`（原型）模拟选择了 ${list.length} 个文件`, 'info', { duration: 1400 });
+      uploadFiles(list);
+    }
+
+    /* ── 拖拽投放：计数 + dragover 心跳兜底，松手 / 离开窗口 / Esc / 失焦都会收起 ── */
+    let dragDepth = 0;
+    let dragTimer = 0;
+    const hasFiles = (ev) => !!ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes('Files');
+    function showDrop(on) {
+      const box = $('#drop');
+      if (!box) return;
+      if (!on) { dragDepth = 0; clearTimeout(dragTimer); box.innerHTML = ''; return; }
+      if (box.firstChild) return;
+      const ok = writable();
+      box.innerHTML = `<div class='fx-drop'>${icon(ok ? 'upload' : 'alert')}<b>${ok ? '松手上传到当前目录' : '当前位置不能上传'}</b><span class='mono'>${esc(ok ? st.path : whyReadonly())}</span></div>`;
+    }
+    document.addEventListener('dragenter', (ev) => { if (!hasFiles(ev)) return; ev.preventDefault(); dragDepth += 1; showDrop(true); });
+    document.addEventListener('dragover', (ev) => {
+      if (!hasFiles(ev)) return;
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = writable() ? 'copy' : 'none';
+      showDrop(true);
+      clearTimeout(dragTimer);
+      dragTimer = setTimeout(() => showDrop(false), 500);
+    });
+    document.addEventListener('dragleave', (ev) => { if (!hasFiles(ev)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) showDrop(false); });
+    document.addEventListener('drop', (ev) => {
+      if (!hasFiles(ev)) return;
+      ev.preventDefault();
+      showDrop(false);
+      const files = Array.from(ev.dataTransfer.files || []).map((x) => ({ name: x.name, size: x.size || 1024 }));
+      if (!files.length) return;
+      if (!writable()) { toast(whyReadonly(), 'warn'); return; }
+      uploadFiles(files);
+    });
+    document.addEventListener('dragend', () => showDrop(false));
+    window.addEventListener('blur', () => showDrop(false));
+
+    /* ── ⌘F：带着当前目录去日志模式检索 ── */
+    function searchDir() {
+      if (connBroken()) { toast('连接已中断，请先重连', 'warn'); return; }
+      const glob = (st.path === '/' ? '' : st.path) + '/*';
+      try { localStorage.setItem('slc2:searchPrefill', glob); } catch (err) { /* 忽略 */ }
+      toast('带入检索范围 ' + glob, 'info', { duration: 900 });
+      setTimeout(() => { location.href = 'logs.html'; }, 300);
+    }
+
+    /* ── 批量：下载 / 压缩 / 移动 / 移除 ── */
+    const sizeOf = (e) => (e.type === 'dir' ? 8388608 : e.size);
+    function downloadSel() {
+      const all = Array.from(view.sel).map(entryOf).filter(Boolean);
+      const items = all.filter((e) => !e.denied);
+      if (!items.length) { toast('所选条目没有读取权限', 'warn'); return; }
+      const total = items.reduce((sum, e) => sum + sizeOf(e), 0) || 1024;
+      const title = items.length > 1 ? `下载 ${items.length} 项（打包为 tar.gz）` : '下载 ' + items[0].name;
+      const secs = Math.min(20, Math.max(2, total / UP_SPEED));
+      SLC.addTask({ kind: 'download', title, session: SLC.active().name, progress: 0, rate: 100 / secs, sub: `${fmtSize(total)} → ~/Downloads`, doneSub: `${fmtSize(total)} · 已保存到 ~/Downloads`, running: true, href: 'files.html' });
+      toast(`${title}，已加入任务中心${all.length > items.length ? `（跳过 ${all.length - items.length} 个无权限条目）` : ''}`, 'info');
+    }
+    function zipSel() {
+      if (!writable()) { toast(whyReadonly(), 'warn'); return; }
+      const items = Array.from(view.sel).map(entryOf).filter((e) => e && !e.denied);
+      if (!items.length) return;
+      const dir = st.path;
+      const name = uniqueName(`${dir === '/' ? 'root' : baseName(dir)}-${items.length}项.tar.gz`);
+      const size = Math.max(2048, Math.round(items.reduce((sum, e) => sum + sizeOf(e), 0) * 0.28));
+      toast(`正在压缩 ${items.length} 项…`, 'info', { duration: 900 });
+      setTimeout(() => {
+        const entry = f(name, size, 0);
+        entry.mtime = Date.now(); entry.isNew = true;
+        addEntry(entry, dir);
+        if (st.path === dir && !view.archive) { selectOnly(name); rerender(renderAll); }
+        toast('已压缩为 ' + join(dir, name), 'ok');
+      }, 900);
+    }
+    function moveSel() {
+      if (!writable()) { toast(whyReadonly(), 'warn'); return; }
+      const names = Array.from(view.sel).filter((n) => { const e = entryOf(n); return e && !e.denied; });
+      if (!names.length) return;
+      const from = st.path;
+      const picks = st.favs.concat(st.history).filter((p, i, a) => a.indexOf(p) === i && p !== from && Array.isArray(FS[p])).slice(0, 6);
+      SLC.drawer({
+        title: `移动 ${names.length} 项`, icon: 'move',
+        html: `<div class='field'><label>目标目录</label><input class='input mono' id='mv-target' value='${esc(parent(from))}' spellcheck='false'><span class='reason' id='mv-reason' style='color:var(--err)' hidden></span></div>`
+          + (picks.length ? `<section class='ctx-section'><h3>快速选择</h3><div class='plist'>${picks.map((p) => `<button class='list-item' style='width:100%' data-act='mv-pick' data-p='${esc(p)}'><span class='muted'>${icon('folder', 'xs')}</span><span class='p'>${esc(p)}</span></button>`).join('')}</div></section>` : '')
+          + `<section class='ctx-section'><h3>将移动</h3><div class='target'>${names.map((n) => esc(join(from, n))).join('<br>')}</div></section>`,
+        foot: `<span class='grow'></span><button class='btn ghost' data-close>取消</button><button class='btn primary' data-act='mv-ok'>移动</button>`,
+        onAction: (act, api, el) => {
+          const inp = api.el.querySelector('#mv-target');
+          if (act === 'mv-pick') { inp.value = el.dataset.p; return; }
+          if (act !== 'mv-ok') return;
+          const why = api.el.querySelector('#mv-reason');
+          const fail = (msg) => { why.hidden = false; why.innerHTML = icon('alert', 'xs') + esc(msg); };
+          const to = norm(inp.value);
+          if (to === from) { fail('目标与当前目录相同'); return; }
+          if (!Array.isArray(FS[to])) { fail('目标目录不存在：' + to); return; }
+          if (isDenied(to)) { fail('没有写入权限：' + to); return; }
+          if (names.some((n) => to === join(from, n) || to.startsWith(join(from, n) + '/'))) { fail('不能把目录移动到它自身内部'); return; }
+          const clash = names.filter((n) => FS[to].some((x) => x.name === n));
+          if (clash.length) { fail('目标已有同名条目：' + clash.join('、')); return; }
+          const moved = names.map(entryOf).filter(Boolean);
+          moved.forEach((e) => { FS[to].push(e); if (e.type === 'dir') moveKeys(join(from, e.name), join(to, e.name)); });
+          dropEntries(names, from);
+          api.close();
+          view.sel.clear(); view.anchor = null;
+          rerender(renderAll);
+          toast(`已移动 ${moved.length} 项到 ${to}`, 'ok', { action: { label: '前往', run: () => load(to) } });
+        },
+      });
+    }
+    async function removeSel() {
+      if (!writable()) { toast(whyReadonly(), 'warn'); return; }
+      const names = Array.from(view.sel).filter((n) => { const e = entryOf(n); return e && !e.denied; });
+      if (!names.length) { toast('所选条目没有权限', 'warn'); return; }
+      const paths = names.map((n) => join(st.path, n));
+      const dirs = names.filter((n) => entryOf(n).type === 'dir').length;
+      const ok = await SLC.confirm({
+        title: names.length > 1 ? `移除 ${names.length} 项？` : `移除 ${names[0]}？`, danger: true, okText: '移除',
+        body: `<p>将从远端服务器移除以下条目${dirs ? `（含 ${dirs} 个目录及其全部内容）` : ''}，此操作不可撤销：</p><div class='target' style='max-height:160px;overflow:auto'>${paths.map(esc).join('<br>')}</div>`,
+      });
+      if (!ok) return;
+      paths.forEach((p) => Object.keys(FS).forEach((k) => { if (k === p || k.startsWith(p + '/')) delete FS[k]; }));
+      dropEntries(names);
+      view.sel.clear(); view.anchor = null;
+      rerender(renderAll);
+      toast(`已移除 ${names.length} 项`, 'ok');
+    }
+
+    /* ── 页面动作分发 ── */
+    async function handleAct(act, el) {
+      const ro = !writable();
+      const why = whyReadonly();
+      switch (act) {
+        case 'up':
+          if (view.archive) { view.archive = null; view.sel.clear(); renderAll(); }
+          else if (st.path === '/') toast('已经在根目录', 'info');
+          else load(parent(st.path));
+          break;
+        case 'refresh': load(st.path, { fast: true }); break;
+        case 'retry': load(st.path); break;
+        case 'search-dir': searchDir(); break;
+        case 'upload':
+          SLC.menu(el, [
+            { icon: 'upload', label: '上传文件…', run: () => pickUpload('文件'), disabled: ro, reason: why },
+            { icon: 'folder', label: '上传目录…', run: () => pickUpload('目录'), disabled: ro, reason: why },
+            '-', { header: true, label: '也可以直接把文件拖到列表里' },
+          ]);
+          break;
+        case 'new':
+          SLC.menu(el, [
+            { icon: 'fileText', label: '新建文件', run: () => createEntry('file'), disabled: ro, reason: why },
+            { icon: 'folder', label: '新建目录', run: () => createEntry('dir'), disabled: ro, reason: why },
+          ]);
+          break;
+        case 'clear-filter': view.filter = ''; $('#filter').value = ''; rerender(() => { renderTable(); renderFoot(); }); break;
+        case 'crumb-cancel': endCrumbEdit(); break;
+        case 'arc-exit': view.archive = null; view.sel.clear(); renderAll(); break;
+        case 'arc-extract': {
+          const an = view.archive.name;
+          const dot = an.endsWith('.tar.gz') ? an.length - 7 : an.lastIndexOf('.');
+          const dn = uniqueName(dot > 0 ? an.slice(0, dot) : an + '-extracted');
+          view.archive = null;
+          const entry = d(dn, 0);
+          entry.mtime = Date.now(); entry.isNew = true;
+          FS[join(st.path, dn)] = ARCHIVE.map((x) => Object.assign({}, x));
+          addEntry(entry);
+          selectOnly(dn);
+          rerender(renderAll);
+          toast('已解压到 ' + join(st.path, dn), 'ok');
+          break;
+        }
+        case 'copy-diag': SLC.copy(`timeout 5 stat ${st.path}; findmnt -T ${st.path}`, '已复制诊断命令'); break;
+        case 'reconnect': {
+          const s = SLC.active();
+          if (s.state !== 'connecting') { SLC.reconnect(s); rerender(renderAll); }
+          break;
+        }
+        case 'cred': SLC.credDrawer(SLC.active()); break;
+        case 'fav-add':
+          if (st.favs.includes(st.path)) { toast('已在收藏中', 'info'); break; }
+          st.favs.unshift(st.path); save(); renderPlist('favs', st.favs, 'fav'); toast('已收藏 ' + st.path, 'ok');
+          break;
+        case 'fav-del': st.favs = st.favs.filter((p) => p !== el.dataset.p); save(); renderPlist('favs', st.favs, 'fav'); break;
+        case 'hist-del': st.history = st.history.filter((p) => p !== el.dataset.p); save(); renderPlist('hist', st.history, 'hist'); break;
+        case 'hist-clear': st.history = [st.path]; save(); renderPlist('hist', st.history, 'hist'); toast('已清空路径历史', 'info'); break;
+        case 'tree-refresh': {
+          const exp = Array.from(view.expanded).filter((p) => p !== '/');
+          treeLoaded.clear(); treeLoaded.add('/');
+          exp.forEach((p) => view.treeLoading.add(p));
+          renderTree();
+          setTimeout(() => { exp.forEach((p) => { view.treeLoading.delete(p); treeLoaded.add(p); }); renderTree(); }, 450);
+          break;
+        }
+        case 'b-download': downloadSel(); break;
+        case 'b-zip': zipSel(); break;
+        case 'b-move': moveSel(); break;
+        case 'b-remove': removeSel(); break;
+        case 'b-clear': view.sel.clear(); view.anchor = null; syncSel(); break;
+        case 'cfg-save': saveConfig(); break;
+        case 'cfg-revert': revertConfig(); break;
+        case 'cfg-logs': if (await guardDirty()) openInLogs(editor.path); break;
+        case 'live-empty':
+          try { localStorage.setItem('slc2:openLive', el.dataset.p); } catch (err) { /* 忽略 */ }
+          openInLogs(el.dataset.p);
+          break;
+        default: break;
+      }
+    }
+
+    /* ── 事件绑定 ── */
+    document.addEventListener('click', (ev) => {
+      if (ev.target.closest(`[data-overlay], .menu, .dock`)) return;
+      const sortBtn = ev.target.closest('[data-sort]');
+      if (sortBtn) { const k = sortBtn.dataset.sort; view.sort = { key: k, dir: view.sort.key === k ? -view.sort.dir : 1 }; rerender(renderTable); return; }
+      const actEl = ev.target.closest('[data-act]');
+      if (actEl && !actEl.dataset.act.startsWith('shell-')) { handleAct(actEl.dataset.act, actEl); return; }
+      const crumb = ev.target.closest('.crumb');
+      if (crumb) { load(crumb.dataset.path); return; }
+      if (ev.target.closest('#crumbs')) { startCrumbEdit(); return; }
+      const treeRow = ev.target.closest('[data-tree]');
+      if (treeRow) {
+        const p = treeRow.dataset.tree;
+        const tw = ev.target.closest('[data-tw]');
+        if (tw && !tw.classList.contains('leaf')) { toggleTree(p); return; }
+        load(p);
+        if (!view.expanded.has(p) || p === '/') toggleTree(p);
+        return;
+      }
+      const go = ev.target.closest('[data-go]');
+      if (go) { load(go.dataset.go); return; }
+      const row = ev.target.closest('#scroll tbody tr');
+      if (row) { if (!ev.target.closest('#rename-input')) { rowClick(ev, row); $('#scroll').focus({ preventScroll: true }); } return; }
+      if (ev.target.closest('#scroll') && view.sel.size) { view.sel.clear(); view.anchor = null; syncSel(); }
+    });
+    document.addEventListener('dblclick', (ev) => {
+      const row = ev.target.closest('#scroll tbody tr');
+      if (!row || view.renaming) return;
+      openEntry(entryOf(row.dataset.name));
+    });
+    $('#scroll').addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+      if (connBroken()) return;
+      const row = ev.target.closest('tbody tr');
+      if (row) rowMenu(ev, row); else blankMenu(ev);
+    });
+    $('#filter').addEventListener('input', (ev) => {
+      view.filter = ev.target.value; view.sel.clear(); view.anchor = null;
+      rerender(() => { renderTable(); renderBatch(); renderFoot(); });
+    });
+    document.addEventListener('input', (ev) => {
+      const t = ev.target;
+      if (t.id === 'cfg-editor') setDirty(t.value !== editor.orig);
+      if (t.id === 'crumb-input' && view.crumbError) { view.crumbError = ''; renderMsg(); }
+    });
+    document.addEventListener('focusout', (ev) => {
+      if (quiet) return;
+      const t = ev.target;
+      if (t.id === 'rename-input') commitRename(t.value);
+      else if (t.id === 'crumb-input') {
+        setTimeout(() => {
+          const focused = document.activeElement && document.activeElement.id === 'crumb-input';
+          if (view.editingCrumb && !view.crumbError && !focused) endCrumbEdit();
+        }, 150);
+      }
+    });
+    document.addEventListener('keydown', (ev) => {
+      /* 中文输入法组合态（选词时的回车 / 方向键 / Esc）一律交给输入法 */
+      if (ev.isComposing || ev.keyCode === 229) return;
+      if (ev.key === 'Escape') showDrop(false);
+      const t = ev.target;
+      if (t && t.id === 'rename-input') {
+        if (ev.key === 'Enter') { ev.preventDefault(); commitRename(t.value); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); cancelRename(); }
+        return;
+      }
+      if (t && t.id === 'crumb-input') {
+        if (ev.key === 'Enter') { ev.preventDefault(); gotoTyped(t.value); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); endCrumbEdit(); }
+        return;
+      }
+      const mod = ev.metaKey || ev.ctrlKey;
+      const key = ev.key.toLowerCase();
+      if (mod && key === 's' && t && t.id === 'cfg-editor') { ev.preventDefault(); saveConfig(); return; }
+      if (mod && key === 'f' && !(t && t.tagName === 'TEXTAREA')) { ev.preventDefault(); searchDir(); return; }
+      const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+      if (typing || SLC.topLayer() || document.querySelector(`.scrim, .menu, [data-overlay='drawer']`)) return;
+      /* 列表快捷键只在文件列表拥有焦点时生效，不抢工具栏 / 面包屑 / 检查器里按钮的原生 Enter */
+      if (!(t && t.closest && t.closest('#scroll')) || (t !== $('#scroll') && t.closest('button, a, input, select, textarea'))) return;
+      const one = view.sel.size === 1 ? entryOf(Array.from(view.sel)[0]) : null;
+      if (ev.key === 'Enter' && one) { ev.preventDefault(); openEntry(one); }
+      else if (ev.key === 'F2' && one && !view.archive && !one.denied) { ev.preventDefault(); startRename(one.name); }
+      else if ((ev.key === 'Delete' || (ev.key === 'Backspace' && mod)) && view.sel.size) { ev.preventDefault(); removeSel(); }
+      else if (ev.key === 'Backspace' && !mod) { ev.preventDefault(); handleAct('up'); }
+      else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        const names = view.status === 'ok' && !connBroken() ? visible().map((x) => x.name) : [];
+        if (!names.length) return;
+        ev.preventDefault();
+        const cur = names.indexOf(view.anchor);
+        const next = cur < 0 ? 0 : Math.min(names.length - 1, Math.max(0, cur + (ev.key === 'ArrowDown' ? 1 : -1)));
+        selectOnly(names[next]); syncSel();
+        const row = rowOf(names[next]);
+        if (row) row.scrollIntoView({ block: 'nearest' });
+      }
+      else if (mod && key === 'a' && view.status === 'ok') { ev.preventDefault(); visible().filter((x) => !x.denied).forEach((x) => view.sel.add(x.name)); syncSel(); }
+    });
+    window.addEventListener('beforeunload', (ev) => { if (editor.dirty) { ev.preventDefault(); ev.returnValue = ''; } });
+
+    /* ── 会话切换：各会话独立恢复目录；断线 / 恢复时同步刷新 ── */
+    let curSid = SLC.active().id;
+    let wasBroken = connBroken();
+    /* 切会话时，草稿仍属于原会话：有未保存更改就询问保存到原服务器 / 放弃 / 保留草稿 */
+    async function onSessionLeave(next) {
+      if (!editor.sid || editor.sid === next.id) return;
+      if (!editor.dirty) { resetEditor(); SLC.inspector.close(); return; }
+      const r = await SLC.choose({
+        title: `${editor.sname} 上的文件还没保存`,
+        body: `<p>已切换到 <b>${esc(next.name)}</b>。草稿属于原会话，保存时只会写回 <b>${esc(editor.sname)}</b>，不会写到当前服务器。</p>`,
+        target: draftTarget(),
+        cancelText: '保留草稿',
+        actions: [{ label: '放弃更改', value: 'drop', kind: 'danger' }, { label: `保存到 ${editor.sname}`, value: 'save', kind: 'primary' }],
+      });
+      if (!r) { toast(`草稿保留在检查器中，保存仍写回 ${editor.sname}`, 'info'); return; }
+      if (r.value === 'save') { const ta = $('#cfg-editor'); commitSave(ta ? ta.value : editor.orig); }
+      resetEditor(); SLC.inspector.close();
+      if (r.value === 'drop') toast('已放弃未保存的更改', 'info');
+    }
+    document.addEventListener('slc:session', () => {
+      const s = SLC.active();
+      const broken = connBroken();
+      if (s.id !== curSid) {
+        onSessionLeave(s);
+        curSid = s.id;
+        st = stateFor(s.id);
+        view.expanded = new Set(['/']);
+        view.filter = ''; $('#filter').value = '';
+        load(st.path, { fast: true });
+      } else if (wasBroken && !broken) load(st.path, { fast: true });
+      else rerender(renderAll);
+      wasBroken = broken;
+    });
+    document.addEventListener('slc:tick', () => { if (SLC.active().state === 'hold') rerender(renderTable); });
+
+    /* ── 初始化 ── */
+    const qp = new URLSearchParams(location.search).get('path');
+    if (qp) st.path = norm(qp);
+    load(st.path);
+  })();
+  </script>
+</body>
+</html>
