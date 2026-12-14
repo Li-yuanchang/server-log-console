@@ -1177,6 +1177,9 @@ app.post("/api/files/upload/local/stream", async (req, res) => {
   const writeEvent = (payload: Record<string, unknown>) => {
     res.write(`${JSON.stringify(payload)}\n`);
   };
+  /* 正常收场标记（2026-12-14）：res.end() 之后 Node 仍会触发 "close"，
+     必须与「客户端中途断开」区分开，见 close 处理器里的注释。 */
+  let finished = false;
 
   try {
     const serverId = req.body?.serverId as string;
@@ -1191,10 +1194,26 @@ app.post("/api/files/upload/local/stream", async (req, res) => {
 
     /* 客户端取消（fetch abort）时必须中止 fastPut（2026-11-07）：
        fastPut 在网关侧自己读本地文件推 SFTP，客户端断开不会自然终止它 ——
-       不销毁通道的话，用户「取消」后大文件仍会在服务端静默传完。 */
+       不销毁通道的话，用户「取消」后大文件仍会在服务端静默传完。
+
+       ⚠️ 2026-12-14 修复「上传文件夹卡在第二个文件」：
+       Node 的 res 在**正常 res.end() 之后也会触发 "close"**（实测 finish→close，
+       writableEnded=true）。原实现不区分这两种情况，于是第一个文件成功传完后
+       立刻被当成「客户端取消」→ cancelTransfer → session.destroy() → sftp.end()。
+       而 session 包裹的是按 serverId 复用的缓存通道，被 end 后：
+         · 死通道仍留在 sftpCache 里（destroy 不踢池）；
+         · 下一个文件 acquireSftp 命中这条 closing 通道；
+         · ssh2 的 sendOrBuffer 在 outgoing.state !== 'open' 时把请求缓冲起来，
+           回调永不触发 → fastPut 永不 resolve → 前端卡 0%、后续全部「排队中」。
+       判定改为「响应已结束就不算取消」：只有 writableEnded=false 时的 close
+       才是真正的中途断开。 */
     let cancelTransfer: (() => void) | null = null;
     let clientGone = false;
     res.on("close", () => {
+      if (finished || res.writableEnded) {
+        /* 正常收场（res.end 已调用）：不是用户取消，绝不能销毁共享通道 */
+        return;
+      }
       clientGone = true;
       try {
         cancelTransfer?.();
@@ -1221,6 +1240,8 @@ app.post("/api/files/upload/local/stream", async (req, res) => {
     if (clientGone) {
       return;
     }
+    /* 标记「正常收场」：随后的 close 事件因此不会被误判为用户取消 */
+    finished = true;
     writeEvent({ type: "done", filePath: result.filePath, size: result.size });
     res.end();
   } catch (error) {
@@ -1232,6 +1253,7 @@ app.post("/api/files/upload/local/stream", async (req, res) => {
       res.status(400);
       res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
     }
+    finished = true;
     writeEvent({ type: "error", message: error instanceof Error ? error.message : "Unknown error" });
     res.end();
   }

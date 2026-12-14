@@ -371,6 +371,10 @@ function sshLog(message: string) {
 export class SshExecutorService {
   private static readonly IDLE_TTL = 120_000;
   private static readonly MAX_LIFETIME = 600_000;
+  /* fastPut 静止看门狗（2026-12-14）：通道半死/被回收时 ssh2 可能把写请求
+     缓冲起来永不应答，fastPut 回调永不触发 —— 表现为进度条卡在 0% 永不结束。
+     这里按「多久没有新字节」判定，而不是按总耗时（大文件耗时本来就长）。 */
+  private static readonly PUT_STALL_TIMEOUT = 120_000;
 
   private sftpCache = new Map<string, { client: Client; sftp: SFTPWrapper; idleTimer: ReturnType<typeof setTimeout>; maxTimer: ReturnType<typeof setTimeout> }>();
   private execCache = new Map<string, { connection: ManagedSshConnection; idleTimer: ReturnType<typeof setTimeout>; maxTimer: ReturnType<typeof setTimeout>; busy: number; evictPending?: boolean }>();
@@ -1120,11 +1124,32 @@ export class SshExecutorService {
            强拆通道，fastPut 直接失败，用户只能整文件重传。 */
         const release = self.beginSftpTransfer(serverId);
         return new Promise<void>((resolve, reject) => {
+          /* 静止看门狗（2026-12-14）：任何回调（含完成）前，若超过
+             PUT_STALL_TIMEOUT 没有任何新字节，判定通道已死 → 踢池 + 让本次
+             上传失败，前端立刻看到错误而不是无限等待。 */
+          let settled = false;
+          let lastActivity = Date.now();
+          const stallTimer = setInterval(() => {
+            if (settled) return;
+            if (Date.now() - lastActivity < SshExecutorService.PUT_STALL_TIMEOUT) return;
+            settled = true;
+            clearInterval(stallTimer);
+            release();
+            self.evictSftp(serverId);
+            reject(new Error(`SFTP 上传长时间无响应（${Math.round(SshExecutorService.PUT_STALL_TIMEOUT / 1000)}s 内无字节进展）：${remotePath}`));
+          }, 5000);
+
           sftp.fastPut(localPath, remotePath, {
             concurrency: 8,
             chunkSize: 128 * 1024,
-            step: (total, chunkBytes, totalBytes) => onProgress?.(total, chunkBytes, totalBytes),
+            step: (total, chunkBytes, totalBytes) => {
+              lastActivity = Date.now();
+              onProgress?.(total, chunkBytes, totalBytes);
+            },
           }, (error) => {
+            if (settled) return;
+            settled = true;
+            clearInterval(stallTimer);
             release();
             if (error) {
               self.evictSftp(serverId);
@@ -1212,12 +1237,25 @@ export class SshExecutorService {
       },
       /* 传输取消钩子（2026-11-07）：fastPut 无法中途 abort，唯一手段是掐断
          底层 SFTP 通道让传输 promise 以错误收场。连接池会把这条死连接踢掉，
-         后续传输自动开新会话（与「通道耗尽后强制踢池」同一套自愈机制）。 */
+         后续传输自动开新会话（与「通道耗尽后强制踢池」同一套自愈机制）。
+         ⚠️ 2026-12-14：「踢掉」此前只是注释里的话 —— destroy 只 end 了通道，
+         缓存条目仍在，下一次 acquireSftp 会命中这条 closing 通道；ssh2 的
+         sendOrBuffer 在 outgoing.state !== 'open' 时把请求塞进缓冲、回调永不
+         触发，表现为「上传卡住不动」。现在显式踢池，确保下次重连。 */
       destroy() {
         try {
           sftp.end();
         } catch {
           /* 通道可能已死，忽略 */
+        }
+        /* 只踢「确实是这条通道」的缓存，避免误伤期间新建的其他连接 */
+        const cached = self.sftpCache.get(serverId);
+        if (cached && cached.sftp === sftp) {
+          try { cached.client.end(); } catch {}
+          clearTimeout(cached.idleTimer);
+          clearTimeout(cached.maxTimer);
+          self.sftpCache.delete(serverId);
+          self.sftpActive.delete(serverId);
         }
       }
     };
