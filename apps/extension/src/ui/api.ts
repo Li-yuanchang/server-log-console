@@ -880,6 +880,48 @@ export async function apiUploadLocalFile(
     throw new Error("本地文件上传失败：无法读取进度流");
   }
 
+  /* 进度流静止看门狗（2026-12-14）：网关侧通道半死时可能一直不 write，
+     reader.read() 永不返回 —— 整个上传批次就此僵住，用户只能强退。
+     这里按「多久没收到任何 NDJSON 行」判定，abort 掉即触发网关 res close
+     → 销毁 SFTP 通道，本文件以 AbortError 收场。 */
+  const STREAM_STALL_TIMEOUT_MS = 130_000;
+  const controller = new AbortController();
+  /* 若调用方已给 signal，跟随其取消 */
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", () => controller.abort(), { once: true });
+  }
+
+  let stalled = false;
+  let watchdog: ReturnType<typeof setTimeout> | null = null;
+  const clearWatchdog = () => {
+    if (watchdog) clearTimeout(watchdog);
+    watchdog = null;
+  };
+
+  /* reader.read() 不认 signal：用 Promise.race 让看门狗/取消能打断等待。
+     每次读前重置看门狗；收到任意一行都算「有进展」。 */
+  const readNext = async (): Promise<ReadableStreamReadResult<Uint8Array>> => {
+    clearWatchdog();
+    watchdog = setTimeout(() => {
+      stalled = true;
+      try { controller.abort(); } catch { /* 已结束 */ }
+      /* 主动释放底层流，避免挂起的 read 长期占着连接 */
+      try { void reader.cancel(); } catch { /* 忽略 */ }
+    }, STREAM_STALL_TIMEOUT_MS);
+
+    const abortPromise = new Promise<never>((_, reject) => {
+      const onAbort = () => reject(new DOMException("上传已取消", "AbortError"));
+      if (controller.signal.aborted) { onAbort(); return; }
+      controller.signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([reader.read(), abortPromise]);
+    } finally {
+      clearWatchdog();
+    }
+  };
+
   const decoder = new TextDecoder();
   let buffer = "";
   let donePayload: { filePath: string; size: number } | null = null;
@@ -907,7 +949,7 @@ export async function apiUploadLocalFile(
   };
 
   while (true) {
-    const { value, done } = await reader.read();
+    const { value, done } = await readNext();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split(/\r?\n/);
@@ -917,6 +959,9 @@ export async function apiUploadLocalFile(
 
   buffer += decoder.decode();
   if (buffer.trim()) consumeLine(buffer);
+  if (stalled) {
+    throw new Error(`上传长时间无响应（${Math.round(STREAM_STALL_TIMEOUT_MS / 1000)}s 未收到进度）：请检查服务器网络后重试`);
+  }
   if (!donePayload) {
     throw new Error("本地文件上传失败：未收到完成状态");
   }

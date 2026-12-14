@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useRef } from "react";
 import type { UploadProgressState, DownloadProgressState } from "./FeedbackOverlays.js";
 import {
   apiDownloadFile,
@@ -12,6 +12,7 @@ import {
 import type { TransferHistoryEntry } from "./storage.js";
 import { TransferGate, TransferCancelledError } from "./transferControl.js";
 import type { ConflictResolution, UploadConflictItem } from "./UploadConflictDialog.js";
+import type { UploadFileQueueItem } from "./useTransferStateStore.js";
 
 const UPLOAD_JUNK_FILES = new Set([
   ".DS_Store", "._.DS_Store", "Thumbs.db", "thumbs.db", "desktop.ini", "Desktop.ini",
@@ -29,6 +30,8 @@ type LocalUploadFile = {
   name: string;
   size: number;
 };
+
+type Updater<T> = T | ((prev: T) => T);
 
 function getElectronFilePath(file: File): string {
   const directPath = String((file as { path?: string }).path || "").trim();
@@ -56,9 +59,12 @@ function getUploadPercent(bytesUploaded: number, totalBytes: number): number {
   return Math.min(100, Math.max(0, Math.floor((bytesUploaded / totalBytes) * 100)));
 }
 
-function clearTransferProgressAfterHold(setUploadProgress: (v: UploadProgressState | null | ((prev: UploadProgressState | null) => UploadProgressState | null)) => void) {
+function clearTransferProgressAfterHold(
+  serverId: string,
+  setUploadProgress: (serverId: string, updater: Updater<UploadProgressState | null>) => void,
+) {
   window.setTimeout(() => {
-    setUploadProgress((prev) => prev?.stage === "completed" ? null : prev);
+    setUploadProgress(serverId, (prev) => prev?.stage === "completed" ? null : prev);
   }, TRANSFER_SUCCESS_HOLD_MS);
 }
 
@@ -141,6 +147,32 @@ async function collectFilesFromEntries(entries: FileSystemEntry[]): Promise<File
   return files;
 }
 
+/** 每个 serverId 一套独立的传输任务载体（闸门 / abort / 待确认冲突）。 */
+type UploadTask = {
+  gate: TransferGate;
+  abort: AbortController;
+};
+
+type PendingUpload = {
+  files: File[];
+  localFiles: LocalUploadFile[] | null;
+  perFile: Record<string, ConflictResolution>;
+};
+
+/** 每个 serverId 一套独立的下载任务载体（含断点续传、看门狗状态）。 */
+type DownloadTask = {
+  serverId: string;
+  path: string;
+  gate: TransferGate;
+  controller: AbortController;
+  chunks: Uint8Array[];
+  bytes: number;
+  paused: boolean;
+  recoverCount: number;
+  recovering: boolean;
+  arm: (delayMs: number) => void;
+};
+
 export type FileTransferAPI = {
   downloadFile: (targetFilePath: string, options?: { serverId?: string }) => Promise<void>;
   /** 取消当前下载（AbortController；网关检测到连接断开会自动销毁 SFTP 流） */
@@ -154,13 +186,6 @@ export type FileTransferAPI = {
   uploadFileList: (files: File[]) => Promise<void>;
   uploadDirectory: () => Promise<void>;
   handleFileDrop: (e: React.DragEvent) => void;
-  /** 本轮上传的逐文件状态（供传输抽屉展示"哪个文件卡住了"） */
-  uploadFileQueue: Array<{
-    name: string;
-    size: number;
-    transferred: number;
-    status: "pending" | "uploading" | "done" | "error";
-  }>;
   /** 上传前冲突检测结果（非空时由 App 弹确认框，用户确认后再调用 confirmUpload） */
   uploadConflicts: UploadConflictItem[] | null;
   /** 用户确认冲突处理方式后继续上传 */
@@ -178,23 +203,38 @@ export function useFileTransfer(deps: {
   serverId: string;
   directoryPath: string;
   isBusy: boolean;
-  setDownloadProgress: Dispatch<SetStateAction<DownloadProgressState | null>>;
-  setUploadProgress: (v: UploadProgressState | null | ((prev: UploadProgressState | null) => UploadProgressState | null)) => void;
+  /* 传输状态按 serverId 分槽（2026-12-08）：setter 全部带 serverId，供本 hook 在
+     异步闭环里写“发起该任务时的那台服务器”，即使中途切走也写回正确槽位。 */
+  setUploadProgress: (serverId: string, updater: Updater<UploadProgressState | null>) => void;
+  setDownloadProgress: (serverId: string, updater: Updater<DownloadProgressState | null>) => void;
+  setUploadQueue: (serverId: string, updater: Updater<UploadFileQueueItem[]>) => void;
+  setUploadPaused: (serverId: string, updater: Updater<boolean>) => void;
+  setUploadConflicts: (serverId: string, updater: Updater<UploadConflictItem[] | null>) => void;
+  /** 当前 serverId 的上传队列/暂停态/冲突视图（由 App 从 store 派生后传入，供返回） */
+  uploadFileQueue: UploadFileQueueItem[];
+  uploadPaused: boolean;
+  uploadConflicts: UploadConflictItem[] | null;
   setActionStatus: (s: string) => void;
   pushActivity: (a: string) => void;
   showToast: (type: "success" | "error" | "loading", message: string) => string | number;
   updateToast: (id: string, type: "success" | "error" | "loading", message: string) => void;
   dismissToast: (id: string) => void;
   appendTransferHistory: (entry: Omit<TransferHistoryEntry, "id" | "serverId" | "serverLabel" | "createdAt">) => void;
-  browseLogFiles: (path: string, options?: { manual?: boolean; silent?: boolean }) => Promise<unknown>;
+  browseLogFiles: (path: string, options?: { manual?: boolean; silent?: boolean; serverId?: string }) => Promise<unknown>;
   setIsDragOver: (v: boolean) => void;
 }): FileTransferAPI {
   const {
     serverId,
     directoryPath,
     isBusy,
-    setDownloadProgress,
     setUploadProgress,
+    setDownloadProgress,
+    setUploadQueue,
+    setUploadPaused,
+    setUploadConflicts,
+    uploadFileQueue,
+    uploadPaused,
+    uploadConflicts,
     setActionStatus,
     pushActivity,
     showToast,
@@ -203,106 +243,85 @@ export function useFileTransfer(deps: {
     setIsDragOver,
   } = deps;
 
-  /* 上传流程闸门：pause / resume / cancel 三态。
-     同一时刻只有一条上传在跑，用 ref 持有当前闸门即可（新上传会替换旧闸门）。
-     AbortController（2026-11-07）：闸门只能在检查点（文件/分片边界）停下，
-     取消要立即生效还得 abort 在途请求 —— 网关在 /upload/local/stream 监听
-     连接断开会销毁 SFTP 通道，fastPut 随即中止；分片通道 abort 当前片。 */
-  const uploadGateRef = useRef<TransferGate | null>(null);
-  const uploadAbortRef = useRef<AbortController | null>(null);
-  const [uploadPaused, setUploadPaused] = useState(false);
+  /* ── 上传任务载体：每个 serverId 各自一套闸门 + AbortController ──
+     多台服务器同目录同时上传时，A 的上传循环读 A 的任务，B 的读 B 的，
+     互不覆盖；暂停/取消也各自寻址，不再出现「B 点取消把 A 打断」。 */
+  const uploadTasksRef = useRef(new Map<string, UploadTask>());
+  const pendingUploadsRef = useRef(new Map<string, PendingUpload>());
 
-  /* 下载取消载体：每次 downloadFile 新建 AbortController，取消按钮 abort 掉 fetch，
-     网关 res.on("close") → cleanup 会顺带销毁 SFTP 流 */
-  const downloadAbortRef = useRef<AbortController | null>(null);
-  /* 下载暂停/继续闸门（2026-11-07）：与上传同一套检查点模型 ——
-     每个 chunk 读取前 checkpoint，暂停即停止读取（TCP 背压让服务端停发），
-     连接保持、恢复从断点续读；取消时 abort + gate.cancel 双保险。 */
-  const downloadGateRef = useRef<TransferGate | null>(null);
-  const [downloadPaused, setDownloadPaused] = useState(false);
-  /* 恢复看门狗（2026-11-07）：暂停期间连接可能被系统休眠/网络层掐死，
-     恢复放行后 read() 会挂在死 socket 上永远静默 —— 表现为「点继续没反应」。
-     恢复/开始后 N 秒无新字节即判定连接死亡，静默断开重连。
-     downloadPausedRef：暂停瞬间的最后一个在途进度包不得把 paused 标志覆盖回去。 */
-  const downloadPausedRef = useRef(false);
-  const downloadBytesRef = useRef(0);
-  /* 断点续传（2026-11-07）：已收 chunk 累积在 ref 里 —— 恢复重建时保留，
-     新流从已收字节 offset 续传追加；fresh 下载/取消/真实失败时清空 */
-  const downloadChunksRef = useRef<Uint8Array[]>([]);
-  const downloadCtxRef = useRef<{ gate: TransferGate; controller: AbortController; arm: (delayMs: number) => void } | null>(null);
-  const recoveringRef = useRef(false);
-  const recoverCountRef = useRef(0);
-  const lastDownloadOptsRef = useRef<{ path: string; serverId?: string } | null>(null);
-  /* 指向恢复入口的 ref：downloadFile 与 recover 相互引用，用 ref 打破循环依赖 */
-  const recoverDownloadRef = useRef<(path: string, serverId?: string) => void>(() => {});
+  /* ── 下载任务载体：同样按 serverId 隔离（含断点续传缓冲与看门狗状态） ── */
+  const downloadTasksRef = useRef(new Map<string, DownloadTask>());
+
+  const getUploadTask = useCallback((sid: string): UploadTask | undefined => uploadTasksRef.current.get(sid), []);
 
   const pauseDownload = useCallback(() => {
-    const gate = downloadGateRef.current;
-    if (!gate || gate.isCancelled || gate.isPaused) return;
+    const task = downloadTasksRef.current.get(serverId);
+    const gate = task?.gate;
+    if (!task || !gate || gate.isCancelled || gate.isPaused) return;
     gate.pause();
-    downloadPausedRef.current = true;
-    setDownloadPaused(true);
-    setDownloadProgress((prev) => prev ? { ...prev, paused: true } : prev);
+    task.paused = true;
+    setDownloadProgress(serverId, (prev) => prev ? { ...prev, paused: true } : prev);
     setActionStatus("下载已暂停");
-  }, [setDownloadProgress, setActionStatus]);
+  }, [serverId, setDownloadProgress, setActionStatus]);
 
   const resumeDownload = useCallback(() => {
-    const gate = downloadGateRef.current;
-    if (!gate || gate.isCancelled || !gate.isPaused) return;
+    const task = downloadTasksRef.current.get(serverId);
+    const gate = task?.gate;
+    if (!task || !gate || gate.isCancelled || !gate.isPaused) return;
     gate.resume();
-    downloadPausedRef.current = false;
-    setDownloadPaused(false);
-    setDownloadProgress((prev) => prev ? { ...prev, paused: false } : prev);
+    task.paused = false;
+    setDownloadProgress(serverId, (prev) => prev ? { ...prev, paused: false } : prev);
     setActionStatus("继续下载...");
     /* 恢复看门狗：4 秒无新字节 → 连接已死 → 自动重建下载 */
-    downloadCtxRef.current?.arm(4000);
-  }, [setDownloadProgress, setActionStatus]);
+    task.arm(4000);
+  }, [serverId, setDownloadProgress, setActionStatus]);
 
   const cancelDownload = useCallback(() => {
-    const controller = downloadAbortRef.current;
-    if (!controller) return;
-    downloadGateRef.current?.cancel();
-    downloadPausedRef.current = false;
-    controller.abort();
-    setDownloadPaused(false);
+    const task = downloadTasksRef.current.get(serverId);
+    if (!task) return;
+    task.gate.cancel();
+    task.paused = false;
+    task.controller.abort();
     setActionStatus("正在取消下载...");
-  }, [setActionStatus]);
+  }, [serverId, setActionStatus]);
 
-  /** 开启一轮新的上传：新建闸门并接管 ref（旧闸门作废，其挂起的 checkpoint 随流程自然结束） */
+  /** 开启一轮新的上传：为当前 serverId 新建闸门并接管（同 serverId 旧任务作废） */
   const beginUploadGate = useCallback((): TransferGate => {
+    const sid = serverId;
     const gate = new TransferGate();
-    uploadGateRef.current = gate;
-    uploadAbortRef.current = new AbortController();
-    setUploadPaused(false);
+    uploadTasksRef.current.set(sid, { gate, abort: new AbortController() });
+    setUploadPaused(sid, false);
     return gate;
-  }, []);
+  }, [serverId, setUploadPaused]);
 
   const pauseUpload = useCallback(() => {
-    const gate = uploadGateRef.current;
-    if (!gate || gate.isCancelled || gate.isPaused) return;
+    const task = uploadTasksRef.current.get(serverId);
+    const gate = task?.gate;
+    if (!task || !gate || gate.isCancelled || gate.isPaused) return;
     gate.pause();
-    setUploadPaused(true);
+    setUploadPaused(serverId, true);
     setActionStatus("上传已暂停");
-  }, [setActionStatus]);
+  }, [serverId, setUploadPaused, setActionStatus]);
 
   const resumeUpload = useCallback(() => {
-    const gate = uploadGateRef.current;
-    if (!gate || gate.isCancelled || !gate.isPaused) return;
+    const task = uploadTasksRef.current.get(serverId);
+    const gate = task?.gate;
+    if (!task || !gate || gate.isCancelled || !gate.isPaused) return;
     gate.resume();
-    setUploadPaused(false);
+    setUploadPaused(serverId, false);
     setActionStatus("继续上传...");
-  }, [setActionStatus]);
+  }, [serverId, setUploadPaused, setActionStatus]);
 
   const cancelUpload = useCallback(() => {
-    const gate = uploadGateRef.current;
-    if (!gate) return;
-    gate.cancel();
+    const task = uploadTasksRef.current.get(serverId);
+    if (!task) return;
+    task.gate.cancel();
     /* 立即断流（2026-11-07）：不等检查点。在途请求 abort 后，
        分片通道当前片以 AbortError 收场；直传通道由网关销毁 SFTP 通道。 */
-    uploadAbortRef.current?.abort();
-    setUploadPaused(false);
+    task.abort.abort();
+    setUploadPaused(serverId, false);
     setActionStatus("正在取消上传...");
-  }, [setActionStatus]);
+  }, [serverId, setUploadPaused, setActionStatus]);
 
   const uploadOneFileWithBatchProgress = useCallback(async (
     file: File,
@@ -318,6 +337,8 @@ export function useFileTransfer(deps: {
     },
     gate?: TransferGate,
   ): Promise<void> => {
+    const sid = serverId;
+    const abortSignal = uploadTasksRef.current.get(sid)?.abort.signal;
     const CHUNK_THRESHOLD = 10 * 1024 * 1024;
     const updateBatchProgress = (
       fileBytesUploaded: number,
@@ -340,10 +361,10 @@ export function useFileTransfer(deps: {
         ? getUploadPercent(uploaded, batch.totalBytes)
         : 100;
       /* 单文件进度同步进队列（抽屉批次子行 / 小窗逐文件条共用） */
-      setUploadFileQueue((prev) => prev.map((item, index) =>
+      setUploadQueue(sid, (prev) => prev.map((item, index) =>
         index === batch.fileIndex - 1 ? { ...item, transferred: Math.min(fileBytesUploaded, file.size), status: "uploading" as const } : item
       ));
-      setUploadProgress((prev) => prev ? {
+      setUploadProgress(sid, (prev) => prev ? {
         ...prev,
         current: Math.max(prev.current, current),
         fileName: `(${batch.fileIndex}/${batch.totalFiles}) ${batch.displayName}`,
@@ -369,7 +390,7 @@ export function useFileTransfer(deps: {
       updateBatchProgress(0, "uploading");
       await apiUploadSmall(serverId!, targetPath, file, ({ loaded }) => {
         updateBatchProgress(Math.min(loaded, file.size), "uploading");
-      }, uploadAbortRef.current?.signal);
+      }, abortSignal);
       updateBatchProgress(file.size, "uploading");
       return;
     }
@@ -389,84 +410,105 @@ export function useFileTransfer(deps: {
       updateBatchProgress(offset, "uploading", i + 1, totalChunks);
       await apiUploadChunk(uploadId, blob, ({ loaded }) => {
         updateBatchProgress(Math.min(chunkStart + loaded, file.size), "uploading", i + 1, totalChunks);
-      }, uploadAbortRef.current?.signal);
+      }, uploadTasksRef.current.get(sid)?.abort.signal);
 
       offset = end;
       updateBatchProgress(offset, "uploading", i + 1, totalChunks);
     }
 
     await apiUploadFinish(uploadId);
-  }, [serverId, setUploadProgress, uploadAbortRef]);
+  }, [serverId, setUploadProgress, setUploadQueue]);
 
   const downloadFile = useCallback(async (targetFilePath: string, options?: { serverId?: string; isRecovery?: boolean }) => {
     const effectiveServerId = options?.serverId || serverId;
     if (!effectiveServerId) return;
     const fileName = targetFilePath.split("/").pop() || "download";
     const isRecovery = Boolean(options?.isRecovery);
-    /* 断点续传：恢复时保留已收 chunk，从已收字节 offset 续拉 */
-    const startOffset = isRecovery ? downloadBytesRef.current : 0;
+
+    /* 复用/新建该服务器上的下载任务载体。恢复时复用同一 task（保留 chunk 缓冲）。 */
+    let task = downloadTasksRef.current.get(effectiveServerId);
+    if (!task || !isRecovery) {
+      const gate = new TransferGate();
+      const controller = new AbortController();
+      task = {
+        serverId: effectiveServerId,
+        path: targetFilePath,
+        gate,
+        controller,
+        chunks: [],
+        bytes: 0,
+        paused: false,
+        recoverCount: 0,
+        recovering: false,
+        arm: () => {},
+      };
+      downloadTasksRef.current.set(effectiveServerId, task);
+    } else {
+      /* 恢复：沿用缓冲与 bytes，只换新闸门/controller */
+      task.gate = new TransferGate();
+      task.controller = new AbortController();
+      task.path = targetFilePath;
+    }
+    const currentTask = task;
+    const gate = currentTask.gate;
+    const controller = currentTask.controller;
+    const startOffset = isRecovery ? currentTask.bytes : 0;
+    if (!isRecovery) {
+      currentTask.chunks = [];
+      currentTask.bytes = 0;
+      currentTask.recoverCount = 0;
+    }
+    currentTask.recovering = false;
+    currentTask.paused = false;
     let downloadedBytes = startOffset;
     let totalBytes = 0;
-    const controller = new AbortController();
-    const gate = new TransferGate();
-    downloadAbortRef.current = controller;
-    downloadGateRef.current = gate;
-    if (!isRecovery) {
-      recoverCountRef.current = 0;
-      downloadChunksRef.current = [];
-      downloadBytesRef.current = 0;
-    }
-    downloadPausedRef.current = false;
-    lastDownloadOptsRef.current = { path: targetFilePath, serverId: effectiveServerId };
+
     /* 恢复/开始后的看门狗：delayMs 内字节无增长且不在暂停态 → 连接已死，自动重建。
        gate.cancel() 让挂在检查点上的循环退出；abort 让挂在 read() 上的循环退出；
        两者都被 catch 的 recovering 分支静默吞掉，不写取消历史。 */
     const armWatchdog = (delayMs: number) => {
-      const bytesAtArm = downloadBytesRef.current;
+      const bytesAtArm = currentTask.bytes;
       window.setTimeout(() => {
-        if (downloadGateRef.current !== gate) return;
+        /* 该服务器任务已被替换（新下载/取消）→ 放弃这轮看门狗 */
+        if (downloadTasksRef.current.get(effectiveServerId) !== currentTask) return;
         if (controller.signal.aborted) return;
-        if (gate.isPaused || downloadPausedRef.current) return;
-        if (downloadBytesRef.current !== bytesAtArm) return;
-        if (recoverCountRef.current >= 3) {
+        if (gate.isPaused || currentTask.paused) return;
+        if (currentTask.bytes !== bytesAtArm) return;
+        if (currentTask.recoverCount >= 3) {
           setActionStatus("下载连接多次中断，请停止后重新下载");
           return;
         }
-        recoverCountRef.current += 1;
-        recoveringRef.current = true;
+        currentTask.recoverCount += 1;
+        currentTask.recovering = true;
         setActionStatus("下载连接已中断，正在重新建立…");
         gate.cancel();
         controller.abort();
         window.setTimeout(() => {
-          recoveringRef.current = false;
+          currentTask.recovering = false;
           void downloadFile(targetFilePath, { serverId: effectiveServerId, isRecovery: true });
         }, 80);
       }, delayMs);
     };
-    downloadCtxRef.current = {
-      gate,
-      controller,
-      arm: (delayMs: number) => armWatchdog(delayMs),
-    };
-    setDownloadProgress({ fileName, filePath: targetFilePath, fileSize: 0, bytesDownloaded: startOffset, speed: 0, percent: 0, paused: false });
+    currentTask.arm = armWatchdog;
+    setDownloadProgress(effectiveServerId, { fileName, filePath: targetFilePath, fileSize: 0, bytesDownloaded: startOffset, speed: 0, percent: 0, paused: false });
     armWatchdog(8000);
     try {
       const { total } = await apiDownloadFile(effectiveServerId, targetFilePath, {
         offset: startOffset,
-        onChunk: (chunk) => { downloadChunksRef.current.push(chunk); },
+        onChunk: (chunk) => { currentTask.chunks.push(chunk); },
         onProgress: (downloaded, totalSize, speed) => {
           downloadedBytes = downloaded;
           totalBytes = totalSize;
-          downloadBytesRef.current = downloaded;
-          setDownloadProgress({ fileName, filePath: targetFilePath, fileSize: totalSize, bytesDownloaded: downloaded, speed, percent: totalSize > 0 ? Math.round((downloaded / totalSize) * 100) : 0, paused: downloadPausedRef.current });
+          currentTask.bytes = downloaded;
+          setDownloadProgress(effectiveServerId, { fileName, filePath: targetFilePath, fileSize: totalSize, bytesDownloaded: downloaded, speed, percent: totalSize > 0 ? Math.round((downloaded / totalSize) * 100) : 0, paused: currentTask.paused });
         },
         signal: controller.signal,
         gate,
       });
       totalBytes = total || totalBytes;
-      const blob = new Blob(downloadChunksRef.current as BlobPart[], { type: "application/octet-stream" });
-      downloadChunksRef.current = [];
-      setDownloadProgress(null);
+      const blob = new Blob(currentTask.chunks as BlobPart[], { type: "application/octet-stream" });
+      currentTask.chunks = [];
+      setDownloadProgress(effectiveServerId, null);
       const api = (window as any).electronAPI;
       if (api?.saveFile) {
         const buf = await blob.arrayBuffer();
@@ -553,17 +595,17 @@ export function useFileTransfer(deps: {
       return;
     } catch (error) {
       /* 恢复重建触发的 abort/取消：静默收场，不写历史、不弹提示 */
-      if (recoveringRef.current) {
-        recoveringRef.current = false;
+      if (currentTask.recovering) {
+        currentTask.recovering = false;
         return;
       }
       /* 断点失效（远端文件被截断/替换）：丢弃已收 chunk，从头重下一次 */
       if (isRecovery && error instanceof Error && error.message.includes("断点")) {
-        recoverCountRef.current += 1;
-        if (recoverCountRef.current <= 3) {
+        currentTask.recoverCount += 1;
+        if (currentTask.recoverCount <= 3) {
           setActionStatus("远端文件已变化，从头重新下载…");
-          downloadChunksRef.current = [];
-          downloadBytesRef.current = 0;
+          currentTask.chunks = [];
+          currentTask.bytes = 0;
           void downloadFile(targetFilePath, { serverId: effectiveServerId, isRecovery: true });
           return;
         }
@@ -597,34 +639,18 @@ export function useFileTransfer(deps: {
       });
       showToast("error", `下载失败：${detail}`);
     } finally {
-      if (downloadAbortRef.current === controller) {
-        downloadAbortRef.current = null;
-      }
-      if (downloadGateRef.current === gate) {
-        downloadGateRef.current = null;
-      }
-      if (downloadCtxRef.current?.controller === controller) {
-        downloadCtxRef.current = null;
-      }
-      downloadPausedRef.current = false;
-      setDownloadPaused(false);
-      /* 恢复重建中：保留已收 chunk 与进度行（新流会从断点续传）；
-         其余收场（完成/取消/失败）全部清空 */
-      if (!recoveringRef.current) {
-        downloadChunksRef.current = [];
-        downloadBytesRef.current = 0;
-        setDownloadProgress(null);
+      /* 恢复重建中：保留任务（新流会从断点续传）；其余收场（完成/取消/失败）全部清空 */
+      if (!currentTask.recovering && downloadTasksRef.current.get(effectiveServerId) === currentTask) {
+        downloadTasksRef.current.delete(effectiveServerId);
+        setDownloadProgress(effectiveServerId, null);
       }
     }
   }, [serverId, setDownloadProgress, setActionStatus, pushActivity, showToast, appendTransferHistory]);
 
-  /* 恢复入口（ref 打破 downloadFile ↔ recover 循环依赖）：重建同一目标的下载 */
-  recoverDownloadRef.current = (path, serverId) => {
-    void downloadFile(path, { serverId, isRecovery: true });
-  };
-
   const uploadLocalFileList = useCallback(async (files: LocalUploadFile[], gate?: TransferGate) => {
     if (!serverId || !directoryPath || files.length === 0) return;
+    const sid = serverId;
+    const abortSignal = () => uploadTasksRef.current.get(sid)?.abort.signal;
     const total = files.length;
     const batchTotalBytes = getUploadBatchSize(files);
     const uploadDir = directoryPath.endsWith("/") ? directoryPath.slice(0, -1) : directoryPath;
@@ -635,7 +661,7 @@ export function useFileTransfer(deps: {
     /* 逐文件队列（2026-11-07 修复）：直传通道此前不填 uploadFileQueue，
        抽屉批次组与小窗文件列表都拿不到数据 —— 文件夹上传只显示当前一行
        （还误标「仅可取消」）、小窗空空如也。现与浏览器通道同构填充。 */
-    setUploadFileQueue(files.map((file) => ({
+    setUploadQueue(sid, files.map((file) => ({
       name: file.name,
       size: file.size,
       transferred: 0,
@@ -643,9 +669,10 @@ export function useFileTransfer(deps: {
     })));
     /* 上传开始即刷新目标目录（2026-11-07）：SFTP 对部分写入的文件可见，
        早刷新让文件行立刻出现在列表里、行内进度就地挂上 —— 此前要等传完才
-       刷新，用户「看不到正在上传的文件」。2s 后补一次：首写落盘往往晚于首轮刷新。 */
-    void browseLogFiles(uploadDir, { silent: true });
-    window.setTimeout(() => { void browseLogFiles(uploadDir, { silent: true }); }, 2000);
+       刷新，用户「看不到正在上传的文件」。2s 后补一次：首写落盘往往晚于首轮刷新。
+       注意：browseLogFiles 现在带 serverId/路径守卫，切服务器后不会污染新服务器列表。 */
+    void browseLogFiles(uploadDir, { silent: true, serverId: sid });
+    window.setTimeout(() => { void browseLogFiles(uploadDir, { silent: true, serverId: sid }); }, 2000);
     try {
       for (let i = 0; i < files.length; i++) {
         /* 直传是服务端一条流式拷贝，无法中途打断 → 暂停/取消在文件边界生效 */
@@ -653,7 +680,7 @@ export function useFileTransfer(deps: {
         const file = files[i];
         const targetPath = `${uploadDir}/${file.name}`;
         currentUpload = { fileName: file.name, localPath: file.path, targetPath, size: file.size };
-        setUploadFileQueue((prev) => prev.map((item, index) =>
+        setUploadQueue(sid, (prev) => prev.map((item, index) =>
           index === i ? { ...item, status: "uploading" as const } : item
         ));
         const updateLocalProgress = (bytesUploaded: number, chunkBytes = 0, _remoteTotalBytes = file.size) => {
@@ -672,10 +699,10 @@ export function useFileTransfer(deps: {
           }
           const current = getUploadPercent(overallUploaded, batchTotalBytes);
           /* 单文件进度同步进队列（抽屉批次子行 / 小窗逐文件条共用） */
-          setUploadFileQueue((prev) => prev.map((item, index) =>
+          setUploadQueue(sid, (prev) => prev.map((item, index) =>
             index === i ? { ...item, transferred: Math.min(bytesUploaded, file.size), status: "uploading" as const } : item
           ));
-          setUploadProgress((prev) => prev ? {
+          setUploadProgress(sid, (prev) => prev ? {
             ...prev,
             current: Math.max(prev.current, current),
             fileName: `(${i + 1}/${total}) ${file.name}`,
@@ -693,7 +720,7 @@ export function useFileTransfer(deps: {
           } : null);
         };
 
-        setUploadProgress({
+        setUploadProgress(sid, {
           current: getUploadPercent(uploadedBefore, batchTotalBytes),
           total,
           fileName: `(${i + 1}/${total}) ${file.name}`,
@@ -710,9 +737,9 @@ export function useFileTransfer(deps: {
         });
         await apiUploadLocalFile(serverId, targetPath, file.path, ({ transferred, chunkBytes, totalBytes }) => {
           updateLocalProgress(transferred, chunkBytes, totalBytes);
-        }, uploadAbortRef.current?.signal);
+        }, abortSignal());
         updateLocalProgress(file.size, 0, file.size);
-        setUploadFileQueue((prev) => prev.map((item, index) =>
+        setUploadQueue(sid, (prev) => prev.map((item, index) =>
           index === i ? { ...item, transferred: file.size, status: "done" as const } : item
         ));
         uploadedBefore += file.size;
@@ -727,7 +754,7 @@ export function useFileTransfer(deps: {
           message: "本地路径直传",
         });
       }
-      setUploadProgress((prev) => prev ? {
+      setUploadProgress(sid, (prev) => prev ? {
         ...prev,
         current: 100,
         bytesUploaded: prev.fileSize,
@@ -735,8 +762,8 @@ export function useFileTransfer(deps: {
         etaSeconds: undefined,
       } : null);
       setActionStatus(`已本地直传 ${total} 个文件到 ${uploadDir}`);
-      await browseLogFiles(uploadDir, { silent: true });
-      clearTransferProgressAfterHold(setUploadProgress);
+      await browseLogFiles(uploadDir, { silent: true, serverId: sid });
+      clearTransferProgressAfterHold(sid, setUploadProgress);
     } catch (error) {
       if (isUploadCanceled(error)) {
         /* 用户取消：不记为失败，仅提示已取消 */
@@ -755,7 +782,7 @@ export function useFileTransfer(deps: {
         return;
       }
       const detail = error instanceof Error ? error.message : "未知错误";
-      setUploadFileQueue((prev) => prev.map((item) =>
+      setUploadQueue(sid, (prev) => prev.map((item) =>
         item.status === "uploading" ? { ...item, status: "error" as const } : item
       ));
       setActionStatus(`上传失败：${detail}`);
@@ -773,33 +800,9 @@ export function useFileTransfer(deps: {
       }
       showToast("error", `上传失败：${detail}`);
     } finally {
-      setUploadProgress((prev) => prev?.stage === "completed" ? prev : null);
+      setUploadProgress(sid, (prev) => prev?.stage === "completed" ? prev : null);
     }
-  }, [serverId, directoryPath, setUploadProgress, setActionStatus, pushActivity, showToast, appendTransferHistory, browseLogFiles]);
-
-  /* ---------- 上传冲突检测 ----------
-     此前是静默覆盖：同名文件直接顶掉远端文件，没有任何提示。
-     现在改成「先查目录、有冲突则挂起等用户确认」。
-     无冲突时行为完全不变（不多一次对话框，也不阻塞）。 */
-  const [uploadConflicts, setUploadConflicts] = useState<UploadConflictItem[] | null>(null);
-  /* 逐文件队列：现有 uploadProgress 只有"当前文件"，50 个小文件卡在第 3 个时
-     看不出是谁卡了。这里在每轮上传开始时初始化，逐文件推进。 */
-  const [uploadFileQueue, setUploadFileQueue] = useState<Array<{
-    name: string;
-    size: number;
-    transferred: number;
-    status: "pending" | "uploading" | "done" | "error";
-  }>>([]);
-  const pendingUploadRef = useRef<{
-    files: File[];
-    localFiles: LocalUploadFile[] | null;
-    perFile: Record<string, ConflictResolution>;
-  } | null>(null);
-
-  const cancelUploadConflicts = useCallback(() => {
-    setUploadConflicts(null);
-    pendingUploadRef.current = null;
-  }, []);
+  }, [serverId, directoryPath, setUploadProgress, setUploadQueue, setActionStatus, pushActivity, showToast, appendTransferHistory, browseLogFiles]);
 
   /** 检测同名文件。返回 null 表示无需确认（无冲突或检测失败 —— 失败时按原行为继续，
       不因为一次目录读失败就阻断上传）。 */
@@ -833,6 +836,7 @@ export function useFileTransfer(deps: {
   /** 实际执行上传（不含冲突检测）。fileList 已由调用方确认过冲突处理方式。 */
   const performUpload = useCallback(async (fileList: File[]) => {
     if (!serverId || !directoryPath || fileList.length === 0) return;
+    const sid = serverId;
     const { accepted, skipped } = splitUploadFiles(fileList);
     if (accepted.length === 0) {
       const message = skipped.length > 0 ? `已过滤 ${skipped.length} 个垃圾文件，无需上传` : "没有可上传的文件";
@@ -859,7 +863,7 @@ export function useFileTransfer(deps: {
     const total = accepted.length;
     const totalBytes = getUploadBatchSize(accepted);
     /* 初始化逐文件队列：全部先标 pending，随循环推进 */
-    setUploadFileQueue(
+    setUploadQueue(sid,
       accepted.map((file) => ({
         name: getUploadRelativePath(file) || file.name,
         size: file.size,
@@ -873,8 +877,8 @@ export function useFileTransfer(deps: {
     const speedState = { sampleTime: Date.now(), sampleOffset: 0, speed: 0 };
     setActionStatus(`正在上传 ${total} 个文件${skippedCount ? `（已过滤 ${skippedCount} 个垃圾文件）` : ""}...`);
     /* 同 uploadLocalFileList：开始即刷新目标目录，正在上传的文件立刻可见 */
-    void browseLogFiles(uploadDir, { silent: true });
-    window.setTimeout(() => { void browseLogFiles(uploadDir, { silent: true }); }, 2000);
+    void browseLogFiles(uploadDir, { silent: true, serverId: sid });
+    window.setTimeout(() => { void browseLogFiles(uploadDir, { silent: true, serverId: sid }); }, 2000);
     try {
       for (let i = 0; i < accepted.length; i++) {
         /* 文件边界检查点：暂停时挂起，取消时抛 TransferCancelledError */
@@ -884,10 +888,10 @@ export function useFileTransfer(deps: {
         const localPath = getUploadLocalPath(file);
         const targetPath = `${uploadDir}/${relativePath}`;
         currentUpload = { fileName: file.name, relativePath, localPath, targetPath, size: file.size };
-        setUploadFileQueue((prev) => prev.map((item, index) =>
+        setUploadQueue(sid, (prev) => prev.map((item, index) =>
           index === i ? { ...item, status: "uploading" as const } : item
         ));
-        setUploadProgress({
+        setUploadProgress(sid, {
           current: getUploadPercent(uploadedBefore, totalBytes),
           total,
           fileName: `(${i + 1}/${total}) ${relativePath}`,
@@ -912,7 +916,7 @@ export function useFileTransfer(deps: {
           speedState,
         }, gate);
         uploadedBefore += file.size;
-        setUploadFileQueue((prev) => prev.map((item, index) =>
+        setUploadQueue(sid, (prev) => prev.map((item, index) =>
           index === i ? { ...item, transferred: file.size, status: "done" as const } : item
         ));
         pushActivity(`已上传文件：${targetPath}`);
@@ -925,7 +929,7 @@ export function useFileTransfer(deps: {
           localPath,
         });
       }
-      setUploadProgress((prev) => prev ? {
+      setUploadProgress(sid, (prev) => prev ? {
         ...prev,
         current: 100,
         bytesUploaded: prev.fileSize,
@@ -933,8 +937,8 @@ export function useFileTransfer(deps: {
         etaSeconds: undefined,
       } : null);
       setActionStatus(`已上传 ${total} 个文件到 ${uploadDir}${skippedCount ? `（跳过 ${skippedCount} 个垃圾文件）` : ""}`);
-      await browseLogFiles(uploadDir, { silent: true });
-      clearTransferProgressAfterHold(setUploadProgress);
+      await browseLogFiles(uploadDir, { silent: true, serverId: sid });
+      clearTransferProgressAfterHold(sid, setUploadProgress);
     } catch (error) {
       if (isUploadCanceled(error)) {
         /* 用户取消：不记为失败，仅提示已取消 */
@@ -968,14 +972,10 @@ export function useFileTransfer(deps: {
       }
       showToast("error", `上传失败：${detail}`);
     } finally {
-      setUploadProgress((prev) => prev?.stage === "completed" ? prev : null);
+      setUploadProgress(sid, (prev) => prev?.stage === "completed" ? prev : null);
     }
-  }, [serverId, directoryPath, uploadOneFileWithBatchProgress, uploadLocalFileList, setUploadProgress, setActionStatus, pushActivity, showToast, appendTransferHistory, browseLogFiles]);
+  }, [serverId, directoryPath, uploadOneFileWithBatchProgress, uploadLocalFileList, setUploadProgress, setUploadQueue, setActionStatus, pushActivity, showToast, appendTransferHistory, browseLogFiles, beginUploadGate]);
 
-  /**
-   * 上传入口：先检测同名冲突，有冲突则挂起等用户确认；无冲突直接开始。
-   * pendingUploadRef 保存本次待上传内容，确认后走 confirmUpload。
-   */
   /** 本地路径直传（Electron）的同名检测。返回 null 表示无需确认。 */
   const detectLocalFileConflicts = useCallback(async (
     localFiles: Array<{ name: string; size: number }>
@@ -1013,12 +1013,12 @@ export function useFileTransfer(deps: {
     }
     const conflicts = await detectConflicts(accepted);
     if (conflicts) {
-      pendingUploadRef.current = { files: accepted, localFiles: null, perFile: {} };
-      setUploadConflicts(conflicts);
+      pendingUploadsRef.current.set(serverId, { files: accepted, localFiles: null, perFile: {} });
+      setUploadConflicts(serverId, conflicts);
       return;
     }
     await performUpload(accepted);
-  }, [serverId, directoryPath, performUpload, detectConflicts]);
+  }, [serverId, directoryPath, performUpload, detectConflicts, setUploadConflicts]);
 
   /**
    * 用户确认冲突处理：对 skip 的文件排除，对 rename 的加后缀，其余原样覆盖。
@@ -1027,9 +1027,10 @@ export function useFileTransfer(deps: {
     resolution: ConflictResolution;
     perFile?: Record<string, ConflictResolution>;
   }) => {
-    const pending = pendingUploadRef.current;
-    setUploadConflicts(null);
-    pendingUploadRef.current = null;
+    const sid = serverId;
+    const pending = pendingUploadsRef.current.get(sid) ?? null;
+    setUploadConflicts(sid, null);
+    pendingUploadsRef.current.delete(sid);
     if (!pending) return;
 
     /* Electron 本地路径直传分支 */
@@ -1085,7 +1086,12 @@ export function useFileTransfer(deps: {
     if (toUpload.length > 0) {
       await performUpload(toUpload);
     }
-  }, [performUpload, setActionStatus, pushActivity]);
+  }, [serverId, performUpload, uploadLocalFileList, beginUploadGate, setUploadConflicts, setActionStatus, pushActivity]);
+
+  const cancelUploadConflicts = useCallback(() => {
+    pendingUploadsRef.current.delete(serverId);
+    setUploadConflicts(serverId, null);
+  }, [serverId, setUploadConflicts]);
 
   const uploadFiles = useCallback(async () => {
     if (!serverId || !directoryPath) return;
@@ -1097,12 +1103,12 @@ export function useFileTransfer(deps: {
            仍要做同名检测 —— 否则这条路径依旧是静默覆盖。 */
         const conflictItems = await detectLocalFileConflicts(result.files);
         if (conflictItems) {
-          pendingUploadRef.current = {
+          pendingUploadsRef.current.set(serverId, {
             files: [],
             localFiles: result.files as LocalUploadFile[],
             perFile: {}
-          };
-          setUploadConflicts(conflictItems);
+          });
+          setUploadConflicts(serverId, conflictItems);
           return;
         }
         await uploadLocalFileList(result.files, beginUploadGate());
@@ -1118,7 +1124,7 @@ export function useFileTransfer(deps: {
       await uploadFileList(Array.from(files));
     };
     input.click();
-  }, [serverId, directoryPath, uploadFileList, uploadLocalFileList, beginUploadGate]);
+  }, [serverId, directoryPath, uploadFileList, uploadLocalFileList, beginUploadGate, detectLocalFileConflicts, setUploadConflicts]);
 
   const uploadDirectory = useCallback(async () => {
     if (!serverId || !directoryPath) return;
@@ -1163,16 +1169,14 @@ export function useFileTransfer(deps: {
     downloadFile,
     cancelDownload,
     /* 下载暂停/继续（2026-11-07）：与上传同一套闸门模型 */
-    downloadPaused,
+    downloadPaused: downloadTasksRef.current.get(serverId)?.paused ?? false,
     pauseDownload,
     resumeDownload,
     uploadFiles,
     uploadFileList,
     uploadDirectory,
     handleFileDrop,
-    /* 逐文件队列（供传输抽屉展示哪个文件卡住） */
-    uploadFileQueue,
-    /* 同名冲突检测（静默覆盖修复） */
+    /* 同名冲突检测（静默覆盖修复）：返回当前 serverId 的槽位值 */
     uploadConflicts,
     confirmUpload,
     cancelUploadConflicts,

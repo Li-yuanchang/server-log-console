@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { FileTreeEntry, LogFileEntry } from "@server-log-console/shared";
 import { apiDownloadFile, apiGetDirectoryTree } from "./api.js";
 import type { DownloadProgressState } from "./FeedbackOverlays.js";
@@ -95,7 +95,8 @@ function isCancelError(error: unknown): boolean {
 
 export function useBatchDownload(deps: {
   serverId: string;
-  setDownloadProgress: Dispatch<SetStateAction<DownloadProgressState | null>>;
+  /** 按 serverId 分槽写入（2026-12-08）：批量下载的异步闭环跨服务器切换时写回正确槽位 */
+  setDownloadProgress: (serverId: string, updater: DownloadProgressState | null | ((prev: DownloadProgressState | null) => DownloadProgressState | null)) => void;
   setActionStatus: (s: string) => void;
   pushActivity: (a: string) => void;
   showToast: (type: "success" | "error" | "loading", message: string) => string | number;
@@ -110,37 +111,48 @@ export function useBatchDownload(deps: {
     appendTransferHistory,
   } = deps;
 
-  /* 批次闸门与取消载体：与 useFileTransfer 的单文件下载各持一套，互不干扰。
-     （两者同时跑会争 setDownloadProgress，但 UI 上用户不会同时触发；
-       这里的 progress 带 fileIndex/totalFiles，抽屉能分辨出是批次。） */
-  const gateRef = useRef<TransferGate | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const [batchDownloadPaused, setBatchDownloadPaused] = useState(false);
+  /* 批次闸门与取消载体：按 serverId 独立一套（2026-12-08），与 useFileTransfer 的
+     单文件下载、以及其他服务器的批量下载互不干扰。 */
+  const tasksRef = useRef(new Map<string, { gate: TransferGate; abort: AbortController }>());
+  const [pausedByServer, setPausedByServer] = useState<Record<string, boolean>>({});
+
+  const setPaused = useCallback((sid: string, paused: boolean) => {
+    setPausedByServer((prev) => {
+      if (Boolean(prev[sid]) === paused) return prev;
+      if (!paused) {
+        const copy = { ...prev };
+        delete copy[sid];
+        return copy;
+      }
+      return { ...prev, [sid]: true };
+    });
+  }, []);
 
   const cancelBatchDownload = useCallback(() => {
-    gateRef.current?.cancel();
-    abortRef.current?.abort();
-    setBatchDownloadPaused(false);
+    const task = tasksRef.current.get(serverId);
+    task?.gate.cancel();
+    task?.abort.abort();
+    setPaused(serverId, false);
     setActionStatus("正在取消批量下载…");
-  }, [setActionStatus]);
+  }, [serverId, setPaused, setActionStatus]);
 
   const pauseBatchDownload = useCallback(() => {
-    const gate = gateRef.current;
+    const gate = tasksRef.current.get(serverId)?.gate;
     if (!gate || gate.isCancelled || gate.isPaused) return;
     gate.pause();
-    setBatchDownloadPaused(true);
-    setDownloadProgress((prev) => (prev ? { ...prev, paused: true } : prev));
+    setPaused(serverId, true);
+    setDownloadProgress(serverId, (prev) => (prev ? { ...prev, paused: true } : prev));
     setActionStatus("批量下载已暂停（当前文件传完后停住）");
-  }, [setActionStatus, setDownloadProgress]);
+  }, [serverId, setPaused, setActionStatus, setDownloadProgress]);
 
   const resumeBatchDownload = useCallback(() => {
-    const gate = gateRef.current;
+    const gate = tasksRef.current.get(serverId)?.gate;
     if (!gate || gate.isCancelled || !gate.isPaused) return;
     gate.resume();
-    setBatchDownloadPaused(false);
-    setDownloadProgress((prev) => (prev ? { ...prev, paused: false } : prev));
+    setPaused(serverId, false);
+    setDownloadProgress(serverId, (prev) => (prev ? { ...prev, paused: false } : prev));
     setActionStatus("继续批量下载…");
-  }, [setActionStatus, setDownloadProgress]);
+  }, [serverId, setPaused, setActionStatus, setDownloadProgress]);
 
   const downloadEntries = useCallback(async (entries: LogFileEntry[], options?: { serverId?: string }) => {
     const effectiveServerId = options?.serverId || serverId;
@@ -188,9 +200,8 @@ export function useBatchDownload(deps: {
 
     const gate = new TransferGate();
     const controller = new AbortController();
-    gateRef.current = gate;
-    abortRef.current = controller;
-    setBatchDownloadPaused(false);
+    tasksRef.current.set(effectiveServerId, { gate, abort: controller });
+    setPaused(effectiveServerId, false);
 
     const { targets, totalBytes } = batch;
     const totalFiles = targets.length;
@@ -213,7 +224,7 @@ export function useBatchDownload(deps: {
         let speedSampleBytes = completedBytes;
         let speed = 0;
 
-        setDownloadProgress({
+        setDownloadProgress(effectiveServerId, {
           fileName: `(${index + 1}/${totalFiles}) ${target.relativePath}`,
           currentFileName: fileName,
           filePath: target.remotePath,
@@ -271,7 +282,7 @@ export function useBatchDownload(deps: {
                    bytesDownloaded 若只放当前文件字节，抽屉上就会出现
                    「3KB / 412MB」这种自相矛盾的读数。 */
                 const overallBytes = completedBytes + downloaded;
-                setDownloadProgress({
+                setDownloadProgress(effectiveServerId, {
                   fileName: `(${index + 1}/${totalFiles}) ${target.relativePath}`,
                   currentFileName: fileName,
                   filePath: target.remotePath,
@@ -331,7 +342,7 @@ export function useBatchDownload(deps: {
         }
       }
 
-      setDownloadProgress(null);
+      setDownloadProgress(effectiveServerId, null);
       const elapsedSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
       if (failedFiles.length === 0) {
         const message = `已下载 ${completedFiles} 个文件到 ${rootDir}（用时 ${elapsedSeconds}s）`;
@@ -347,7 +358,7 @@ export function useBatchDownload(deps: {
         showToast("error", `${message}：${failedFiles[0]}`);
       }
     } catch (error) {
-      setDownloadProgress(null);
+      setDownloadProgress(effectiveServerId, null);
       if (isCancelError(error) || controller.signal.aborted) {
         setActionStatus(`已取消批量下载（已完成 ${completedFiles}/${totalFiles}）`);
         pushActivity(`已取消批量下载：已完成 ${completedFiles}/${totalFiles}，落点 ${rootDir}`);
@@ -359,17 +370,19 @@ export function useBatchDownload(deps: {
         showToast("error", `批量下载失败：${detail}`);
       }
     } finally {
-      if (gateRef.current === gate) gateRef.current = null;
-      if (abortRef.current === controller) abortRef.current = null;
-      setBatchDownloadPaused(false);
-      setDownloadProgress((prev) => (prev && prev.totalFiles ? null : prev));
+      const current = tasksRef.current.get(effectiveServerId);
+      if (current && current.gate === gate && current.abort === controller) {
+        tasksRef.current.delete(effectiveServerId);
+      }
+      setPaused(effectiveServerId, false);
+      setDownloadProgress(effectiveServerId, (prev) => (prev && prev.totalFiles ? null : prev));
     }
-  }, [serverId, setDownloadProgress, setActionStatus, pushActivity, showToast, appendTransferHistory]);
+  }, [serverId, setDownloadProgress, setPaused, setActionStatus, pushActivity, showToast, appendTransferHistory]);
 
   return {
     downloadEntries,
     cancelBatchDownload,
-    batchDownloadPaused,
+    batchDownloadPaused: Boolean(pausedByServer[serverId]),
     pauseBatchDownload,
     resumeBatchDownload,
   };
