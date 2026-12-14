@@ -99,6 +99,10 @@ export type LogViewerRefs = {
   virtualViewerRef: React.MutableRefObject<any>;
   viewerContentShellRef: React.MutableRefObject<HTMLElement | null>;
   directoryInputRef: React.MutableRefObject<HTMLInputElement | null>;
+  /** 当前 serverId 的实时镜像（2026-12-08）：上传/下载的异步闭环可能跨服务器切换后
+      才回来刷新目录，用它判断「这次刷新是否仍属于当前服务器」，避免把旧服务器的
+      目录结果写进新服务器的列表（用户反馈「修改时间被带过去」根因）。 */
+  serverIdRef: React.MutableRefObject<string>;
 };
 
 export type LogViewerCallbacks = {
@@ -138,7 +142,7 @@ export type LogViewerParams = {
 };
 
 export type LogViewerAPI = {
-  fetchDirectoryListing: (path: string) => Promise<any>;
+  fetchDirectoryListing: (path: string, targetServerId?: string) => Promise<any>;
   fetchLogMeta: (path: string) => Promise<LogFileMetaResponse>;
   fetchLogSlice: (path: string, offset: number, length: number) => Promise<LogSliceResponse>;
   fetchLineContext: (path: string, line: number, ctx?: number) => Promise<LineContextState>;
@@ -161,7 +165,7 @@ export type LogViewerAPI = {
   openContextMenu: (entry: LogFileEntry, x: number, y: number) => void;
   runSearch: () => Promise<void>;
   stopSearch: () => void;
-  browseLogFiles: (path?: string, options?: { manual?: boolean; silent?: boolean }) => Promise<string | null>;
+  browseLogFiles: (path?: string, options?: { manual?: boolean; silent?: boolean; serverId?: string }) => Promise<string | null>;
   commitDirectoryPath: (path?: string) => Promise<void>;
   openDirectoryFromInput: () => Promise<void>;
   browseParentDirectory: () => Promise<void>;
@@ -191,7 +195,6 @@ export type LogViewerAPI = {
 
 export function useLogViewer(params: LogViewerParams): LogViewerAPI {
   const { state, setters, refs, callbacks, selectedServer } = params;
-
   /* 当前检索的停止令牌：stopSearch 置 stopped 后，轮询循环下一拍退出。
      每次新检索换新令牌 —— 并发发起检索时旧循环自动让位，不会误清新任务。 */
   const searchStopTokenRef = useRef<{ stopped: boolean } | null>(null);
@@ -222,12 +225,13 @@ export function useLogViewer(params: LogViewerParams): LogViewerAPI {
     return activeFileMeta.size > state.sliceLength;
   }, [activeFileMeta, activeSliceData, state.sliceLength]);
 
-  async function fetchDirectoryListing(targetDirectoryPath: string) {
+  async function fetchDirectoryListing(targetDirectoryPath: string, targetServerIdOverride?: string) {
+    const targetServerId = targetServerIdOverride || state.serverId;
     const isBastionSftp = selectedServer?.connectionKind === "bastion" && looksLikeJumpServer(selectedServer);
     return apiGetDirectoryListing(
       isBastionSftp
-        ? { bastionId: state.serverId, directoryPath: targetDirectoryPath }
-        : { serverId: state.serverId, directoryPath: targetDirectoryPath }
+        ? { bastionId: targetServerId, directoryPath: targetDirectoryPath }
+        : { serverId: targetServerId, directoryPath: targetDirectoryPath }
     );
   }
 
@@ -703,13 +707,28 @@ export function useLogViewer(params: LogViewerParams): LogViewerAPI {
     callbacks.pushActivity("检索已手动停止。");
   }
 
-  async function browseLogFiles(nextDirectoryPath?: string, options?: { manual?: boolean; silent?: boolean }): Promise<string | null> {
-    if (!state.serverId) return null;
-    setters.setIsDirectoryLoading(true);
+  async function browseLogFiles(nextDirectoryPath?: string, options?: { manual?: boolean; silent?: boolean; serverId?: string }): Promise<string | null> {
+    /* targetServerId：静默刷新（上传/下载完成后回刷目录）可能发生在这台服务器
+       已经切走之后。此时只允许刷新「仍在当前服务器」的列表，否则会把旧服务器
+       的目录结果（条目大小/修改时间）写进新服务器的全局 fileEntries —— 正是
+       用户反馈「切 tab 后修改时间被带过来，手动刷新才对」的根因。 */
+    const targetServerId = options?.serverId || state.serverId;
+    if (!targetServerId) return null;
+    const isSameServer = () => (refs.serverIdRef?.current ?? state.serverId) === targetServerId;
+    /* 只在本台服务器仍是当前服务器时才动全局 loading 态；切走后的静默回刷
+       不应改写新服务器的 spinner。 */
+    const ownsUi = isSameServer();
+    if (ownsUi) setters.setIsDirectoryLoading(true);
     let openedPath: string | null = null;
     const readDirectory = async () => {
-      const payload = await fetchDirectoryListing(nextDirectoryPath || state.directoryPath || "/");
+      const payload = await fetchDirectoryListing(nextDirectoryPath || state.directoryPath || "/", targetServerId);
       callbacks.stopLiveFollow();
+      /* 切走之后的静默回刷：拿到结果也不再写全局 UI 状态（避免污染新服务器），
+         仅返回路径。手动/当前服务器的刷新照常写入。 */
+      if (!isSameServer()) {
+        openedPath = payload.directoryPath;
+        return;
+      }
       setters.setShowPathHistory(false);
       setters.setShowTransferHistory(false);
       openedPath = payload.directoryPath;
@@ -720,8 +739,8 @@ export function useLogViewer(params: LogViewerParams): LogViewerAPI {
       setters.setBatchMoveDialog(null);
       setters.setFileEntries(payload.entries);
       setters.setActiveLogView("files");
-      rememberDirectoryIfUseful(state.serverId, payload.directoryPath, payload.entries.length);
-      pushDirectoryHistory(state.serverId, payload.directoryPath);
+      rememberDirectoryIfUseful(targetServerId, payload.directoryPath, payload.entries.length);
+      pushDirectoryHistory(targetServerId, payload.directoryPath);
       if (!options?.silent) {
         callbacks.setActionStatus(`目录读取完成，共 ${payload.entries.length} 项。`);
         callbacks.pushActivity(`已打开目录：${payload.directoryPath}，共 ${payload.entries.length} 项。`);
@@ -731,7 +750,7 @@ export function useLogViewer(params: LogViewerParams): LogViewerAPI {
       ? readDirectory()
       : callbacks.withBusy("正在读取远程目录...", readDirectory);
     await task.finally(() => {
-      setters.setIsDirectoryLoading(false);
+      if (ownsUi && isSameServer()) setters.setIsDirectoryLoading(false);
     });
     return openedPath;
   }

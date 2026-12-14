@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FeedbackOverlays, type DownloadProgressState, type UploadProgressState } from "./FeedbackOverlays.js";
+import { FeedbackOverlays } from "./FeedbackOverlays.js";
 import { useServerMonitorPool, type ServerMonitorEntry } from "./useServerMonitorPool.js";
 import { FileContextMenu, type FileContextMenuState } from "./FileContextMenu.js";
 import { ContextMenuShell } from "./ContextMenuShell.js";
@@ -88,6 +88,7 @@ import { useSliceCache } from "./useSliceCache.js";
 import { useImportSettings } from "./useImportSettings.js";
 import { useFileTransfer } from "./useFileTransfer.js";
 import { useBatchDownload } from "./useBatchDownload.js";
+import { useTransferStateStore } from "./useTransferStateStore.js";
 import { isSpecialPreviewFile, useFileOperations } from "./useFileOperations.js";
 import { useServerManagement } from "./useServerManagement.js";
 import { useLogRecording } from "./useLogRecording.js";
@@ -343,8 +344,14 @@ export function App() {
   const [finalShellLastImportedAt, setFinalShellLastImportedAt] = useState("");
   const [xshellDetectedPaths] = useState<string[]>([]);
   const [xshellLastImportedAt, setXshellLastImportedAt] = useState("");
-  const [uploadProgress, setUploadProgress] = useState<UploadProgressState | null>(null);
-  const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState | null>(null);
+  /* 传输状态按 serverId 分槽（2026-12-08）：多台服务器（尤其同目录）同时上传/下载时，
+     进度、暂停态、逐文件队列、待确认冲突全部按服务器隔离，切换 tab 不再串台。 */
+  const transferStore = useTransferStateStore();
+  const uploadProgress = serverId ? (transferStore.uploadProgressByServer[serverId] ?? null) : null;
+  const downloadProgress = serverId ? (transferStore.downloadProgressByServer[serverId] ?? null) : null;
+  const uploadFileQueue = serverId ? (transferStore.uploadQueueByServer[serverId] ?? []) : [];
+  const uploadPaused = serverId ? Boolean(transferStore.uploadPausedByServer[serverId]) : false;
+  const uploadConflicts = serverId ? (transferStore.uploadConflictsByServer[serverId] ?? null) : null;
   const [contextMenu, setContextMenu] = useState<FileContextMenuState | null>(null);
   /* 空白处右键菜单（用户反馈 2026-09-30）：文件列表/目录树空白右键 → 新建/上传/刷新等目录级操作 */
   const [blankContextMenu, setBlankContextMenu] = useState<{ x: number; y: number } | null>(null);
@@ -1658,6 +1665,7 @@ export function App() {
       virtualViewerRef,
       viewerContentShellRef,
       directoryInputRef,
+      serverIdRef,
     },
     callbacks: {
       withBusy,
@@ -3833,18 +3841,14 @@ export function App() {
   const {
     downloadFile,
     cancelDownload,
-    downloadPaused,
     pauseDownload,
     resumeDownload,
     uploadFiles,
     uploadFileList,
     uploadDirectory,
     handleFileDrop,
-    uploadFileQueue,
-    uploadConflicts,
     confirmUpload,
     cancelUploadConflicts,
-    uploadPaused,
     pauseUpload,
     resumeUpload,
     cancelUpload,
@@ -3852,8 +3856,15 @@ export function App() {
     serverId,
     directoryPath,
     isBusy,
-    setDownloadProgress,
-    setUploadProgress,
+    setDownloadProgress: transferStore.setDownloadProgress,
+    setUploadProgress: transferStore.setUploadProgress,
+    setUploadQueue: transferStore.setUploadQueue,
+    setUploadPaused: transferStore.setUploadPaused,
+    setUploadConflicts: transferStore.setUploadConflicts,
+    /* 当前 serverId 的视图：hook 只是原样返回，真正的数据源是上面的分槽派生值 */
+    uploadFileQueue,
+    uploadPaused,
+    uploadConflicts,
     setActionStatus,
     pushActivity,
     showToast,
@@ -3877,36 +3888,64 @@ export function App() {
     resumeBatchDownload,
   } = useBatchDownload({
     serverId,
-    setDownloadProgress,
+    setDownloadProgress: transferStore.setDownloadProgress,
     setActionStatus,
     pushActivity,
     showToast,
     appendTransferHistory,
   });
 
+  /* 切回「仍有活动传输」的服务器时静默回刷其目录（2026-12-08）：
+     切走期间该服务器上传/下载完成触发的 browseLogFiles 已被 serverId 守卫跳过
+     （不写全局 UI，避免污染当前服务器），于是它自己的列表会停在旧数据。这里在
+     回到该服务器时补一次静默刷新，让已完成的上传文件出现在列表里。 */
+  useEffect(() => {
+    if (!serverId) return;
+    const upActive = Boolean(transferStore.uploadProgressByServer[serverId]);
+    const dnActive = Boolean(transferStore.downloadProgressByServer[serverId]);
+    if (!upActive && !dnActive) return;
+    const dir = (directoryPath || "").trim();
+    if (!dir) return;
+    void browseLogFiles(dir, { silent: true, serverId });
+    /* 仅按 serverId 变化触发；依赖里放入进度槽会每帧重跑 */
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverId]);
+
   /* 传输活动 chip（2026-11-07，对标 Termius tab 角标 / 百度网盘计数徽标）：
      有活动传输才出现，显示各方向任务计数（↑n ↓m），详情（百分比/速度）进
      tooltip；点击打开传输记录抽屉。completed 是完成卡 8s 驻留态不算活动中。
-     当前上传为单并发（P2 引入并发调度后再变为真实并行计数）。
-     位置必须在 useFileTransfer 之后：uploadPaused 由该 hook 返回（TDZ）。 */
+     2026-12-08：按 serverId 分槽后，chip 跨全部服务器汇总活动任务数（多台同时
+     上传时都能看到）；detail 仍取当前服务器的百分比，避免多台数字拼一起读不清。
+     下载暂停态取当前服务器 downloadProgress.paused（store 派生，ref 不可靠）。 */
+  const downloadPaused = Boolean(downloadProgress?.paused);
   const transferChipState = useMemo(() => {
-    const upActive = Boolean(uploadProgress && uploadProgress.stage !== "completed");
-    const dnActive = Boolean(downloadProgress && downloadProgress.percent < 100);
-    if (!upActive && !dnActive) return null;
-    const paused = Boolean(upActive && uploadPaused);
-    /* 批量下载的暂停态挂在独立 hook 上（它有自己的闸门），单文件下载的
-       downloadPaused 此时恒为 false —— 两者都要看，否则暂停了徽标却显示在跑。 */
-    const dnPaused = Boolean(dnActive && (downloadPaused || batchDownloadPaused));
+    const uploads = Object.entries(transferStore.uploadProgressByServer);
+    const downloads = Object.entries(transferStore.downloadProgressByServer);
+    const activeUploads = uploads.filter(([, p]) => p && p.stage !== "completed");
+    const activeDownloads = downloads.filter(([, p]) => p && p.percent < 100);
+    const upActiveCur = Boolean(uploadProgress && uploadProgress.stage !== "completed");
+    const dnActiveCur = Boolean(downloadProgress && downloadProgress.percent < 100);
+    if (activeUploads.length === 0 && activeDownloads.length === 0) return null;
+    const paused = Boolean(upActiveCur && uploadPaused);
+    const dnPaused = Boolean(dnActiveCur && (downloadPaused || batchDownloadPaused));
     const parts: string[] = [];
-    if (upActive) parts.push(`上传 ${Math.max(2, uploadProgress!.current)}%${paused ? "（已暂停）" : ""}`);
-    if (dnActive) parts.push(`下载 ${Math.max(2, downloadProgress!.percent)}%${dnPaused ? "（已暂停）" : ""}`);
+    if (activeUploads.length > 0) {
+      const suffix = activeUploads.length > 1 ? `（${activeUploads.length} 台）` : "";
+      const pct = upActiveCur ? `${Math.max(2, uploadProgress!.current)}%` : "…";
+      parts.push(`上传 ${pct}${suffix}${paused ? "（已暂停）" : ""}`);
+    }
+    if (activeDownloads.length > 0) {
+      const suffix = activeDownloads.length > 1 ? `（${activeDownloads.length} 台）` : "";
+      const pct = dnActiveCur ? `${Math.max(2, downloadProgress!.percent)}%` : "…";
+      parts.push(`下载 ${pct}${suffix}${dnPaused ? "（已暂停）" : ""}`);
+    }
     return {
-      up: upActive ? 1 : 0,
-      dn: dnActive ? 1 : 0,
+      up: activeUploads.length,
+      dn: activeDownloads.length,
       paused,
       detail: parts.join(" · "),
     };
-  }, [uploadProgress, downloadProgress, uploadPaused, downloadPaused, batchDownloadPaused]);
+  }, [transferStore.uploadProgressByServer, transferStore.downloadProgressByServer, uploadProgress, downloadProgress, uploadPaused, downloadPaused, batchDownloadPaused]);
 
   const downloadAllMulti = useCallback(async () => {
     const done = multiRec.targets.filter((t) => t.status === "done" && t.outPath);

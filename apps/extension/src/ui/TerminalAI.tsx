@@ -445,7 +445,7 @@ function CommandCard(props: {
           {/* 卡脚：状态说明 + 操作 */}
           <div className="tai-step-ft">
             {running ? (
-              <span className="tai-step-hint"><Loader size={11} className="tai-spin" />等待输出…</span>
+              <span className="tai-step-hint">等待输出…</span>
             ) : captured ? (
               <span className="tai-step-hint">
                 {phase.timedOut
